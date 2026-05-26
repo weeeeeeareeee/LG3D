@@ -57,12 +57,17 @@ const summary = computed(() => ({
   display: flex;
   gap: 7px;
   color: rgb(255 255 255 / 58%);
-  font-size: 13px;
+  font-size: 17px;
 }
 
 .task-summary strong {
   color: #fff;
   font-size: 17px;
+}
+
+.task-summary span:nth-child(2),
+.task-summary span:nth-child(2) strong {
+  font-size: 15px;
 }
 
 .task-summary .doing {

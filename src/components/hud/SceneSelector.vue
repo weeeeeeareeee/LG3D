@@ -2,25 +2,22 @@
 import { ref } from "vue";
 import dashboardData from "./dashboardData.json";
 
-const selectedScene = ref(dashboardData.scenes[0]?.id);
+const selectedScene = ref(["一区", "生产车间", "3楼"]);
 </script>
 
 <template>
   <div class="scene-selector">
     <strong>场景</strong>
-    <el-select
+    <el-cascader
       v-model="selectedScene"
       class="scene-selector__select"
       popper-class="scene-selector__popper"
       :teleported="false"
+      :options="dashboardData.scenes"
+      separator="/"
+      placeholder="请选择场景"
     >
-      <el-option
-        v-for="scene in dashboardData.scenes"
-        :key="scene.id"
-        :label="scene.label"
-        :value="scene.id"
-      />
-    </el-select>
+    </el-cascader>
   </div>
 </template>
 
@@ -70,7 +67,9 @@ const selectedScene = ref(dashboardData.scenes[0]?.id);
   box-shadow: none;
 }
 
-.scene-selector__select :deep(.el-select__selected-item) {
+.scene-selector__select :deep(.el-input__wrapper),
+.scene-selector__select :deep(.el-cascader__label) {
+  min-height: 38px;
   color: rgb(255 255 255 / 90%);
   font-size: 15px;
   font-weight: 700;
@@ -80,18 +79,18 @@ const selectedScene = ref(dashboardData.scenes[0]?.id);
   color: rgb(255 255 255 / 78%);
 }
 
-.scene-selector__select :deep(.scene-selector__popper) {
+.scene-selector__select :deep(.el-cascader__dropdown) {
   border: 1px solid rgb(91 168 255 / 36%);
   background: rgb(9 26 36 / 94%);
   box-shadow: 0 14px 28px rgb(0 0 0 / 28%);
 }
 
-.scene-selector__select :deep(.el-select-dropdown__item) {
+.scene-selector__select :deep(.el-cascader-node) {
   color: rgb(255 255 255 / 78%);
 }
 
-.scene-selector__select :deep(.el-select-dropdown__item.is-hovering),
-.scene-selector__select :deep(.el-select-dropdown__item.is-selected) {
+.scene-selector__select :deep(.el-cascader-node.is-active),
+.scene-selector__select :deep(.el-cascader-node.is-hovering) {
   color: #fff;
   background: rgb(48 122 178 / 42%);
 }

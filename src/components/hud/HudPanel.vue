@@ -76,9 +76,9 @@ defineProps({
   justify-content: space-between;
   height: 48px;
   padding: 0 18px 0 22px;
-  background:
-    linear-gradient(115deg, rgb(106 197 255 / 22%), transparent 42%),
-    linear-gradient(180deg, rgb(92 152 187 / 20%), rgb(18 52 65 / 10%));
+  background: linear-gradient(360deg, rgb(152 200 255 / 20%) 0%, rgb(21 49 82 / 20%) 100%);
+  border: 1px solid;
+  border-image: linear-gradient(360deg, rgb(255 255 255 / 0%), rgb(68 93 139 / 100%)) 1;
 }
 
 .hud-panel__header h2 {

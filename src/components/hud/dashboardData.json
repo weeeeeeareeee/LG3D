@@ -53,10 +53,46 @@
     }
   ],
   "scenes": [
-    { "id": "scene-1", "label": "一厂区/生产车间/3楼" },
-    { "id": "scene-2", "label": "一厂区/生产车间/2楼" },
-    { "id": "scene-3", "label": "二厂区/仓储区/1楼" },
-    { "id": "scene-4", "label": "三厂区/装配线/4楼" }
+    {
+      "value": "一区",
+      "label": "一厂区",
+      "children": [
+        {
+          "value": "生产车间",
+          "label": "生产车间",
+          "children": [
+            { "value": "3楼", "label": "3楼" },
+            { "value": "2楼", "label": "2楼" }
+          ]
+        }
+      ]
+    },
+    {
+      "value": "二区",
+      "label": "二厂区",
+      "children": [
+        {
+          "value": "仓储区",
+          "label": "仓储区",
+          "children": [
+            { "value": "1楼", "label": "1楼" }
+          ]
+        }
+      ]
+    },
+    {
+      "value": "三区",
+      "label": "三厂区",
+      "children": [
+        {
+          "value": "装配线",
+          "label": "装配线",
+          "children": [
+            { "value": "4楼", "label": "4楼" }
+          ]
+        }
+      ]
+    }
   ],
   "taskList": [
     { "id": "task-1", "status": "执行中", "tone": "doing", "name": "每日上午生产车间巡视任务", "progress": 75 },

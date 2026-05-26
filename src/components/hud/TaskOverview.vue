@@ -46,8 +46,9 @@ const rows = dashboardData.taskOverview;
 
 .legend {
   display: flex;
-  justify-content: flex-end;
-  gap: 30px;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 6px;
   color: rgb(255 255 255 / 66%);
   font-size: 14px;
 }
@@ -56,12 +57,25 @@ const rows = dashboardData.taskOverview;
   display: inline-flex;
   gap: 5px;
   align-items: center;
+  color: inherit;
 }
 
 .legend i {
   width: 9px;
   height: 9px;
   border-radius: 2px;
+}
+
+.legend span:nth-child(1) {
+  color: #39a5ff;
+}
+
+.legend span:nth-child(2) {
+  color: #23df54;
+}
+
+.legend span:nth-child(3) {
+  color: #a9b1bc;
 }
 
 .task-row {
