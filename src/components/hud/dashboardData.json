@@ -1,0 +1,142 @@
+{
+  "deviceOverview": {
+    "total": 158,
+    "items": [
+      { "name": "机器人", "type": "robot", "count": 84, "percent": 48, "color": "#33a0ff" },
+      { "name": "机器狗", "type": "dog", "count": 23, "percent": 22, "color": "#1fd24c" },
+      { "name": "无人机", "type": "uav", "count": 26, "percent": 30, "color": "#f1a21b" }
+    ]
+  },
+  "taskOverview": [
+    { "label": "今天", "done": 8, "doing": 9, "waiting": 15 },
+    { "label": "本周", "done": 183, "doing": 13, "waiting": 147 },
+    { "label": "当月", "done": 383, "doing": 15, "waiting": 647 }
+  ],
+  "activityLogs": [
+    { "id": "log-1", "status": "已完成", "text": "每日上午生产车间巡视任务", "tone": "done", "icon": "logDone" },
+    { "id": "log-2", "status": "已完成", "text": "每日厂区巡逻任务", "tone": "done", "icon": "logNotice" },
+    { "id": "log-3", "status": "已终止", "text": "每日厂区巡逻任务", "tone": "warning", "icon": "logWarning" },
+    { "id": "log-4", "status": "已终止", "text": "每日厂区巡逻任务", "tone": "warning", "icon": "logWarning" }
+  ],
+  "alerts": [
+    {
+      "id": "alert-1",
+      "status": "待处置",
+      "time": "9-23 22:11:54",
+      "location": "一厂区 > 生产车间 > 3楼",
+      "title": "火情警告",
+      "icon": "logWarning"
+    },
+    {
+      "id": "alert-2",
+      "status": "已处置",
+      "time": "9-23 21:42:16",
+      "location": "二厂区 > 仓储区 > 1楼",
+      "title": "烟感异常",
+      "icon": "logNotice"
+    },
+    {
+      "id": "alert-3",
+      "status": "已处置",
+      "time": "9-23 20:18:03",
+      "location": "三厂区 > 装配线 > 4楼",
+      "title": "通道占用",
+      "icon": "logNotice"
+    },
+    {
+      "id": "alert-4",
+      "status": "已处置",
+      "time": "9-23 19:35:47",
+      "location": "一厂区 > 生产车间 > 2楼",
+      "title": "设备离线",
+      "icon": "logNotice"
+    }
+  ],
+  "scenes": [
+    { "id": "scene-1", "label": "一厂区/生产车间/3楼" },
+    { "id": "scene-2", "label": "一厂区/生产车间/2楼" },
+    { "id": "scene-3", "label": "二厂区/仓储区/1楼" },
+    { "id": "scene-4", "label": "三厂区/装配线/4楼" }
+  ],
+  "taskList": [
+    { "id": "task-1", "status": "执行中", "tone": "doing", "name": "每日上午生产车间巡视任务", "progress": 75 },
+    { "id": "task-2", "status": "执行中", "tone": "doing", "name": "每日厂区重点区域巡检任务", "progress": 75 },
+    { "id": "task-3", "status": "待执行", "tone": "waiting", "name": "生产线夜间安全巡逻任务", "progress": 0 },
+    { "id": "task-4", "status": "待执行", "tone": "waiting", "name": "仓储区温湿度巡检任务", "progress": 0 },
+    { "id": "task-5", "status": "已完成", "tone": "done", "name": "每日消防通道巡查任务", "progress": 100 }
+  ],
+  "devices": [
+    {
+      "id": "device-1",
+      "name": "Robot-124",
+      "type": "robot",
+      "state": "pause",
+      "task": "每日上午生产车间巡视任务",
+      "marker": {
+        "progress": 56,
+        "position": { "top": 38, "left": 49 },
+        "focus": { "x": 0, "y": 32, "w": 82, "h": 48, "connector": 116 }
+      }
+    },
+    {
+      "id": "device-2",
+      "name": "Dogbot-124",
+      "type": "dog",
+      "state": "run",
+      "task": "每日厂区重点区域巡检任务",
+      "marker": {
+        "progress": 72,
+        "position": { "top": 47, "left": 42 },
+        "focus": { "x": 0, "y": 28, "w": 74, "h": 44, "connector": 104 }
+      }
+    },
+    {
+      "id": "device-3",
+      "name": "UAV-124",
+      "type": "uav",
+      "state": "pause",
+      "task": "每日厂区空中巡检任务",
+      "marker": {
+        "progress": 100,
+        "position": { "top": 30, "left": 57 },
+        "focus": { "x": 0, "y": 26, "w": 68, "h": 40, "connector": 96 }
+      }
+    },
+    {
+      "id": "device-4",
+      "name": "Robot-126",
+      "type": "robot",
+      "state": "pause",
+      "task": "生产线夜间安全巡逻任务",
+      "marker": {
+        "progress": 44,
+        "position": { "top": 42, "left": 55 },
+        "focus": { "x": 0, "y": 30, "w": 78, "h": 46, "connector": 108 }
+      }
+    },
+    {
+      "id": "device-5",
+      "name": "Dogbot-128",
+      "type": "dog",
+      "state": "run",
+      "task": "仓储区温湿度巡检任务",
+      "marker": {
+        "progress": 63,
+        "position": { "top": 54, "left": 48 },
+        "focus": { "x": 0, "y": 31, "w": 76, "h": 44, "connector": 102 }
+      }
+    },
+    {
+      "id": "device-6",
+      "name": "UAV-130",
+      "type": "uav",
+      "state": "run",
+      "task": "每日消防通道巡查任务",
+      "marker": {
+        "progress": 88,
+        "position": { "top": 34, "left": 45 },
+        "focus": { "x": 0, "y": 27, "w": 70, "h": 42, "connector": 98 }
+      }
+    }
+  ]
+}

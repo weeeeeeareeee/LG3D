@@ -1,0 +1,600 @@
+<script setup>
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
+import DashboardHud from "./components/hud/DashboardHud.vue";
+
+const sceneRoot = ref(null);
+const guiCollapsed = ref(true);
+const exposure = ref(1.0);
+
+const wallColor = ref("#43a4fe");
+const wallOpacity = ref(0.7);
+const scanColor = ref("#00aaff");
+const scanSpeed = ref(0.2);
+const scanWidth = ref(0.02);
+const scanInterval = ref(1.0);
+
+const cameraFov = ref(45);
+const cameraNear = ref(0.1);
+const cameraFar = ref(1000);
+const enableWall = false;
+
+const defaultCameraPos = ref(readStoredVector("cameraPos", [-60, 70, 210]));
+const defaultCameraTarget = ref(readStoredVector("cameraTarget", [0, 0, 0]));
+
+const cameraNearLabel = computed(() => cameraNear.value.toFixed(1));
+const exposureLabel = computed(() => exposure.value.toFixed(2));
+const wallOpacityLabel = computed(() => wallOpacity.value.toFixed(1));
+const scanSpeedLabel = computed(() => scanSpeed.value.toFixed(2));
+const scanWidthLabel = computed(() => scanWidth.value.toFixed(2));
+const scanIntervalLabel = computed(() => scanInterval.value.toFixed(1));
+
+let renderer;
+let scene;
+let camera;
+let controls;
+let animationFrame = 0;
+let wallUniforms = null;
+const loader = new GLTFLoader();
+
+function readStoredVector(key, fallback) {
+  try {
+    const saved = localStorage.getItem(key);
+    const value = saved ? JSON.parse(saved) : fallback;
+    return Array.isArray(value) && value.length === 3 ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function updateVector(vectorRef, index, value) {
+  const next = [...vectorRef.value];
+  next[index] = Number.parseFloat(value) || 0;
+  vectorRef.value = next;
+}
+
+function resetCamera() {
+  if (!camera || !controls) return;
+  camera.position.set(...defaultCameraPos.value);
+  controls.target.set(...defaultCameraTarget.value);
+  controls.update();
+}
+
+function saveCameraView() {
+  if (!camera || !controls) return;
+  const position = camera.position.toArray();
+  const target = controls.target.toArray();
+  defaultCameraPos.value = position;
+  defaultCameraTarget.value = target;
+  localStorage.setItem("cameraPos", JSON.stringify(position));
+  localStorage.setItem("cameraTarget", JSON.stringify(target));
+}
+
+function initScene() {
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(
+    cameraFov.value,
+    sceneRoot.value.clientWidth / sceneRoot.value.clientHeight,
+    cameraNear.value,
+    cameraFar.value,
+  );
+  camera.position.set(...defaultCameraPos.value);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(sceneRoot.value.clientWidth, sceneRoot.value.clientHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = exposure.value;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  sceneRoot.value.appendChild(renderer.domElement);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(...defaultCameraTarget.value);
+  controls.update();
+
+  addLights();
+  loadEnvironment();
+  loadModel("/prisonhouse.glb");
+  if (enableWall) {
+    loadWall("/wall.glb");
+  }
+
+  window.addEventListener("resize", resizeScene);
+  animate();
+}
+
+function addLights() {
+  scene.add(new THREE.AmbientLight(0xffffff, 2));
+
+  const keyLight = new THREE.PointLight(0xffffff, 3);
+  keyLight.position.set(5, 5, 5);
+  scene.add(keyLight);
+
+  const fillLight = new THREE.PointLight(0x8888ff, 1.5);
+  fillLight.position.set(-5, 3, -5);
+  scene.add(fillLight);
+
+  const topLight = new THREE.DirectionalLight(0xffffff, 2);
+  topLight.position.set(0, 10, 0);
+  scene.add(topLight);
+}
+
+function loadEnvironment() {
+  new EXRLoader().load("/daytime.exr", (texture) => {
+    texture.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = texture;
+    scene.background = texture;
+  });
+}
+
+function loadModel(url, position = [0, 0, 0], scale = 1) {
+  loader.load(url, (gltf) => {
+    const model = gltf.scene;
+    model.position.set(...position);
+    model.scale.setScalar(scale);
+    scene.add(model);
+  });
+}
+
+function loadWall(url, position = [0, 0, 0], scale = 1) {
+  loader.load(url, (gltf) => {
+    const model = gltf.scene;
+    wallUniforms = {
+      uTime: { value: 0 },
+      uScanSpeed: { value: scanSpeed.value },
+      uScanWidth: { value: scanWidth.value },
+      uScanInterval: { value: scanInterval.value },
+      uScanColor: { value: new THREE.Color(scanColor.value) },
+    };
+
+    model.traverse((obj) => {
+      if (!obj.isMesh) return;
+
+      const glassMaterial = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(wallColor.value),
+        metalness: 0,
+        roughness: 0,
+        transparent: true,
+        opacity: wallOpacity.value,
+        transmission: 0.9,
+        thickness: 0.5,
+        side: THREE.DoubleSide,
+      });
+
+      glassMaterial.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = wallUniforms.uTime;
+        shader.uniforms.uScanSpeed = wallUniforms.uScanSpeed;
+        shader.uniforms.uScanWidth = wallUniforms.uScanWidth;
+        shader.uniforms.uScanInterval = wallUniforms.uScanInterval;
+        shader.uniforms.uScanColor = wallUniforms.uScanColor;
+
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <common>",
+          "#include <common>\nvarying vec3 vWorldPos;",
+        );
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;",
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <common>",
+          "#include <common>\nuniform float uTime;\nuniform float uScanSpeed;\nuniform float uScanWidth;\nuniform float uScanInterval;\nuniform vec3 uScanColor;\nvarying vec3 vWorldPos;",
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "vec4 diffuseColor = vec4( diffuse, opacity );",
+          `vec4 diffuseColor = vec4( diffuse, opacity );
+          float scanY = fract(uTime * uScanSpeed + floor(uTime * uScanSpeed) * uScanInterval);
+          float band = abs(scanY - (vWorldPos.y + 2.0) * 0.25);
+          float scan = smoothstep(uScanWidth, 0.0, band);
+          vec3 scanEffect = uScanColor * scan * 2.0;
+          diffuseColor.rgb += scanEffect;`,
+        );
+      };
+
+      obj.material = glassMaterial;
+    });
+
+    model.position.set(...position);
+    model.scale.setScalar(scale);
+    scene.add(model);
+  });
+}
+
+function animate() {
+  animationFrame = requestAnimationFrame(animate);
+  if (wallUniforms) {
+    wallUniforms.uTime.value += 0.016;
+  }
+  controls?.update();
+  renderer.render(scene, camera);
+}
+
+function resizeScene() {
+  if (!sceneRoot.value || !renderer || !camera) return;
+  const { clientWidth, clientHeight } = sceneRoot.value;
+  camera.aspect = clientWidth / clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(clientWidth, clientHeight);
+}
+
+function disposeScene() {
+  cancelAnimationFrame(animationFrame);
+  window.removeEventListener("resize", resizeScene);
+  controls?.dispose();
+  scene?.traverse((object) => {
+    if (!object.isMesh) return;
+    object.geometry?.dispose();
+    if (Array.isArray(object.material)) {
+      object.material.forEach((material) => material.dispose());
+    } else {
+      object.material?.dispose();
+    }
+  });
+  renderer?.dispose();
+  renderer?.domElement?.remove();
+}
+
+watch(exposure, (value) => {
+  if (renderer) renderer.toneMappingExposure = value;
+});
+
+watch([cameraFov, cameraNear, cameraFar], () => {
+  if (!camera) return;
+  camera.fov = cameraFov.value;
+  camera.near = cameraNear.value;
+  camera.far = cameraFar.value;
+  camera.updateProjectionMatrix();
+});
+
+watch([wallColor, wallOpacity], () => {
+  if (!scene) return;
+  scene.traverse((object) => {
+    if (!object.isMesh || !object.material?.isMeshPhysicalMaterial) return;
+    object.material.color.set(wallColor.value);
+    object.material.opacity = wallOpacity.value;
+  });
+});
+
+watch([scanColor, scanSpeed, scanWidth, scanInterval], () => {
+  if (!wallUniforms) return;
+  wallUniforms.uScanColor.value.set(scanColor.value);
+  wallUniforms.uScanSpeed.value = scanSpeed.value;
+  wallUniforms.uScanWidth.value = scanWidth.value;
+  wallUniforms.uScanInterval.value = scanInterval.value;
+});
+
+onMounted(async () => {
+  await nextTick();
+  initScene();
+});
+
+onBeforeUnmount(disposeScene);
+</script>
+
+<template>
+  <div class="app-shell">
+    <div
+      ref="sceneRoot"
+      class="scene-root"
+    />
+    <DashboardHud />
+
+    <!-- <button
+      class="toggle-panel"
+      :class="{ collapsed: guiCollapsed }"
+      @click="guiCollapsed = !guiCollapsed"
+    >
+      {{ guiCollapsed ? "展开" : "收起" }}
+    </button> -->
+
+    <div
+      v-show="!guiCollapsed"
+      class="control-panel"
+    >
+      <h3>相机参数</h3>
+      <div class="sub-label">
+        位置
+      </div>
+      <div class="axis-row">
+        <div class="axis-field">
+          <label>X</label>
+          <input
+            type="number"
+            :value="defaultCameraPos[0]"
+            @input="updateVector(defaultCameraPos, 0, $event.target.value)"
+          >
+        </div>
+        <div class="axis-field">
+          <label>Y</label>
+          <input
+            type="number"
+            :value="defaultCameraPos[1]"
+            @input="updateVector(defaultCameraPos, 1, $event.target.value)"
+          >
+        </div>
+        <div class="axis-field">
+          <label>Z</label>
+          <input
+            type="number"
+            :value="defaultCameraPos[2]"
+            @input="updateVector(defaultCameraPos, 2, $event.target.value)"
+          >
+        </div>
+      </div>
+
+      <div class="sub-label">
+        目标点
+      </div>
+      <div class="axis-row">
+        <div class="axis-field">
+          <label>X</label>
+          <input
+            type="number"
+            step="0.01"
+            :value="defaultCameraTarget[0]"
+            @input="updateVector(defaultCameraTarget, 0, $event.target.value)"
+          >
+        </div>
+        <div class="axis-field">
+          <label>Y</label>
+          <input
+            type="number"
+            step="0.01"
+            :value="defaultCameraTarget[1]"
+            @input="updateVector(defaultCameraTarget, 1, $event.target.value)"
+          >
+        </div>
+        <div class="axis-field">
+          <label>Z</label>
+          <input
+            type="number"
+            step="0.01"
+            :value="defaultCameraTarget[2]"
+            @input="updateVector(defaultCameraTarget, 2, $event.target.value)"
+          >
+        </div>
+      </div>
+
+      <div class="control-field">
+        <label>FOV: {{ cameraFov }}°</label>
+        <input
+          v-model.number="cameraFov"
+          type="range"
+          min="20"
+          max="120"
+          step="1"
+        >
+      </div>
+      <div class="control-field">
+        <label>近裁剪: {{ cameraNearLabel }}</label>
+        <input
+          v-model.number="cameraNear"
+          type="range"
+          min="0.1"
+          max="10"
+          step="0.1"
+        >
+      </div>
+      <div class="control-field">
+        <label>远裁剪: {{ cameraFar }}</label>
+        <input
+          v-model.number="cameraFar"
+          type="range"
+          min="100"
+          max="5000"
+          step="10"
+        >
+      </div>
+
+      <div class="button-row">
+        <button
+          class="primary"
+          @click="saveCameraView"
+        >
+          保存视角
+        </button>
+        <button @click="resetCamera">
+          重置视角
+        </button>
+      </div>
+
+      <h3>玻璃材质</h3>
+      <div class="control-field">
+        <label>透明度: {{ wallOpacityLabel }}</label>
+        <input
+          v-model.number="wallOpacity"
+          type="range"
+          min="0"
+          max="1"
+          step="0.1"
+        >
+      </div>
+      <div class="color-field">
+        <label>颜色:</label>
+        <input
+          v-model="wallColor"
+          type="color"
+        >
+      </div>
+
+      <h3>扫描光</h3>
+      <div class="control-field">
+        <label>速度: {{ scanSpeedLabel }}</label>
+        <input
+          v-model.number="scanSpeed"
+          type="range"
+          min="0.01"
+          max="1"
+          step="0.01"
+        >
+      </div>
+      <div class="control-field">
+        <label>宽度: {{ scanWidthLabel }}</label>
+        <input
+          v-model.number="scanWidth"
+          type="range"
+          min="0.01"
+          max="0.5"
+          step="0.01"
+        >
+      </div>
+      <div class="control-field">
+        <label>间隔: {{ scanIntervalLabel }}s</label>
+        <input
+          v-model.number="scanInterval"
+          type="range"
+          min="0.5"
+          max="5"
+          step="0.1"
+        >
+      </div>
+      <div class="color-field">
+        <label>颜色:</label>
+        <input
+          v-model="scanColor"
+          type="color"
+        >
+      </div>
+
+      <h3>曝光度</h3>
+      <div class="control-field">
+        <label>曝光: {{ exposureLabel }}</label>
+        <input
+          v-model.number="exposure"
+          type="range"
+          min="0"
+          max="3"
+          step="0.01"
+        >
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.app-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+
+.scene-root {
+  width: 100%;
+  height: 100%;
+}
+
+.toggle-panel {
+  position: absolute;
+  top: 20px;
+  right: 260px;
+  z-index: 10;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  background: rgb(0 0 0 / 80%);
+  font-size: 12px;
+  cursor: pointer;
+  transition: right 0.3s ease;
+}
+
+.toggle-panel.collapsed {
+  right: 20px;
+}
+
+.control-panel {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 10;
+  width: 240px;
+  padding: 10px;
+  border-radius: 8px;
+  color: white;
+  background: rgb(0 0 0 / 70%);
+  font-family: Arial, sans-serif;
+  font-size: 11px;
+}
+
+h3 {
+  margin: 15px 0 10px;
+  font-size: 13px;
+}
+
+h3:first-child {
+  margin-top: 0;
+}
+
+.sub-label {
+  margin-bottom: 3px;
+  color: #aaa;
+  font-size: 11px;
+}
+
+.axis-row {
+  display: flex;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+
+.axis-field {
+  flex: 1;
+}
+
+.axis-field label {
+  display: block;
+  font-size: 10px;
+}
+
+input[type="number"] {
+  width: 100%;
+  padding: 2px;
+  font-size: 11px;
+}
+
+input[type="range"] {
+  width: 100%;
+}
+
+.control-field {
+  margin-bottom: 10px;
+}
+
+.color-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.button-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 5px;
+}
+
+.button-row button {
+  flex: 1;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 4px;
+  color: white;
+  background: #444;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.button-row .primary {
+  background: #2266aa;
+}
+</style>
