@@ -41,7 +41,7 @@ defineProps({
   --el-card-border-radius: 0;
   --el-card-padding: 14px;
   --el-card-bg-color: transparent;
-
+  border: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;

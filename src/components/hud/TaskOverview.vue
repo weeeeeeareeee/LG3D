@@ -9,8 +9,8 @@ const rows = dashboardData.taskOverview;
   <HudPanel title="任务概览">
     <div class="task-overview">
       <div class="legend">
-        <span><i class="done" />已完成</span>
-        <span><i class="doing" />执行中</span>
+        <span><i class="done doneDot" />已完成</span>
+        <span><i class="doing doingDot" />执行中</span>
         <span><i class="waiting" />待执行</span>
       </div>
       <div
@@ -51,6 +51,7 @@ const rows = dashboardData.taskOverview;
   padding: 0 6px;
   color: rgb(255 255 255 / 66%);
   font-size: 14px;
+  padding-left: 52px;
 }
 
 .legend span {
@@ -102,7 +103,7 @@ const rows = dashboardData.taskOverview;
   display: grid;
   min-width: 28px;
   place-items: center;
-  color: #d8e9ff;
+  /* color: #d8e9ff; */
   font-size: 15px;
   font-weight: 700;
 }
@@ -120,5 +121,13 @@ const rows = dashboardData.taskOverview;
 .waiting {
   color: #a9b1bc;
   background: rgb(63 76 96 / 76%);
+}
+
+.doneDot {
+  background: #39a5ff;
+}
+
+.doingDot {
+  background: #23df54;
 }
 </style>

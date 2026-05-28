@@ -58,17 +58,9 @@ const overview = dashboardData.deviceOverview;
   height: 88px;
   border-radius: 50%;
   background:
-    radial-gradient(circle, rgb(12 31 34 / 94%) 0 64%, transparent 65%),
+    radial-gradient(circle, rgba(227, 227, 227, 0) 0 64%, transparent 65%),
     conic-gradient(#2fe45f 0 48%, #ffa51a 48% 78%, #42a9ff 78% 100%);
   box-shadow: 0 0 18px rgb(65 185 255 / 22%);
-}
-
-.donut::after {
-  position: absolute;
-  inset: 13px;
-  border-radius: 50%;
-  border: 1px solid rgb(255 255 255 / 12%);
-  content: "";
 }
 
 .donut__value {
