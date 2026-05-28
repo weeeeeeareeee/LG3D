@@ -13,6 +13,7 @@ const logs = dashboardData.activityLogs;
       <li
         v-for="log in logs"
         :key="log.id"
+        :class="['activity-log__item', log.tone]"
       >
         <el-tag
           :class="['activity-log__status', log.tone]"
@@ -34,20 +35,31 @@ const logs = dashboardData.activityLogs;
 <style scoped>
 .activity-log {
   display: grid;
-  gap: 11px;
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
-.activity-log li {
+.activity-log__item {
   display: grid;
   grid-template-columns: 54px 1fr 18px;
   gap: 4px;
   align-items: center;
   min-width: 0;
+  min-height: 34px;
+  border-bottom: 1px solid rgb(79 120 180 / 30%);
   color: rgb(255 255 255 / 78%);
   font-size: 14px;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+.activity-log__item:last-child {
+  border-bottom-color: transparent;
+}
+
+.activity-log__item:hover {
+  border-bottom-color: rgb(68 173 255 / 54%);
+  color: rgb(255 255 255 / 92%);
 }
 
 .activity-log__status {
@@ -79,4 +91,22 @@ const logs = dashboardData.activityLogs;
   text-overflow: ellipsis;
 }
 
+.activity-log__item :deep(.hud-icon) {
+  opacity: 0.72;
+  filter: grayscale(0.4) brightness(0.9);
+}
+
+.activity-log__item.done:hover :deep(.hud-icon) {
+  opacity: 1;
+  filter:
+    brightness(0) saturate(100%) invert(55%) sepia(99%) saturate(1973%) hue-rotate(181deg) brightness(103%) contrast(101%)
+    drop-shadow(0 0 6px rgb(50 166 255 / 68%));
+}
+
+.activity-log__item.warning:hover :deep(.hud-icon) {
+  opacity: 1;
+  filter:
+    brightness(0) saturate(100%) invert(60%) sepia(95%) saturate(1211%) hue-rotate(353deg) brightness(103%) contrast(102%)
+    drop-shadow(0 0 6px rgb(245 177 24 / 72%));
+}
 </style>
