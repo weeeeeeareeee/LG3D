@@ -57,10 +57,34 @@ const overview = dashboardData.deviceOverview;
   width: 88px;
   height: 88px;
   border-radius: 50%;
-  background:
-    radial-gradient(circle, rgba(227, 227, 227, 0) 0 64%, transparent 65%),
-    conic-gradient(#2fe45f 0 48%, #ffa51a 48% 78%, #42a9ff 78% 100%);
+  background: transparent;
   box-shadow: 0 0 18px rgb(65 185 255 / 22%);
+}
+
+.donut::before,
+.donut::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+}
+
+.donut::before {
+  background: conic-gradient(#2fe45f 0 48%, #ffa51a 48% 78%, #42a9ff 78% 100%);
+  mask: radial-gradient(circle, transparent 0 62%, #000 63% 100%);
+  -webkit-mask: radial-gradient(circle, transparent 0 62%, #000 63% 100%);
+}
+
+/* .donut::after {
+  inset: 27px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  box-shadow: 0 0 10px rgb(66 169 255 / 20%);
+} */
+
+.donut__value,
+.donut__label {
+  position: relative;
 }
 
 .donut__value {

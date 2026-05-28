@@ -10,7 +10,8 @@ export const hudIcons = {
   actionPause: "/lanhu/original-action-pause.png",
   actionPlay: "/lanhu/original-action-play.png",
   actionPower: "/lanhu/original-action-power.png",
-  logDone: "/lanhu/status-alert-red.png",
+  logDone: "/lanhu/action-task-muted.png",
+  logDoing: "/lanhu/action-task-active.png",
   logNotice: "/lanhu/status-alert-gray.png",
   logWarning: "/lanhu/status-alert-orange.png",
 };

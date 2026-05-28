@@ -14,7 +14,7 @@
   ],
   "activityLogs": [
     { "id": "log-1", "status": "已完成", "text": "每日上午生产车间巡视任务", "tone": "done", "icon": "logDone" },
-    { "id": "log-2", "status": "已完成", "text": "每日厂区巡逻任务", "tone": "done", "icon": "logNotice" },
+    { "id": "log-2", "status": "已完成", "text": "每日厂区巡逻任务", "tone": "done", "icon": "logDone" },
     { "id": "log-3", "status": "已终止", "text": "每日厂区巡逻任务", "tone": "warning", "icon": "logWarning" },
     { "id": "log-4", "status": "已终止", "text": "每日厂区巡逻任务", "tone": "warning", "icon": "logWarning" }
   ],

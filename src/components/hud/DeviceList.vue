@@ -150,17 +150,19 @@ function toggleDevice(device) {
 
 .device-list {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   max-height: min(44vh, 470px);
   overflow: hidden;
 }
 
 .device-item {
   display: grid;
-  gap: 7px;
-  padding: 7px 10px 8px;
-  border-radius: 3px;
-  background: rgb(35 53 78 / 66%);
+  grid-template-rows: 30px 34px;
+  overflow: hidden;
+  border: 1px solid rgb(64 125 194 / 18%);
+  border-radius: 6px;
+  background: rgb(19 36 56 / 68%);
+  box-shadow: inset 0 0 14px rgb(74 151 255 / 6%);
 }
 
 .device-item__title,
@@ -171,49 +173,56 @@ function toggleDevice(device) {
 }
 
 .device-item__title {
-  gap: 7px;
+  gap: 12px;
+  height: 30px;
+  padding-right: 10px;
+  background: rgb(46 63 86 / 82%);
 }
 
 .device-item__badge {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 30px;
+  height: 30px;
 }
 
 .device-item__badge.robot {
-  background: rgb(46 147 255 / 38%);
+  background: rgb(45 142 239 / 58%);
 }
 
 .device-item__badge.dog {
-  background: rgb(34 200 76 / 32%);
+  background: rgb(28 170 64 / 58%);
 }
 
 .device-item__badge.uav {
-  background: rgb(255 160 23 / 38%);
+  background: rgb(196 124 29 / 66%);
 }
 
 .device-item strong {
   color: #f6fbff;
-  font-size: 16px;
+  font-size: 18px;
   white-space: nowrap;
 }
 
 .device-item__title > span:last-child {
   overflow: hidden;
-  color: rgb(255 255 255 / 64%);
-  font-size: 13px;
+  color: rgb(255 255 255 / 62%);
+  font-size: 14px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .device-item__actions {
-  gap: 12px;
+  gap: 20px;
+  height: 34px;
+  padding: 0 10px 0 10px;
+  background: rgb(20 35 54 / 88%);
 }
 
 .device-item__actions :deep(.hud-icon) {
-  opacity: 0.82;
+  opacity: 0.84;
+  filter: saturate(0.8);
 }
 
 .device-item__spacer {
