@@ -28,6 +28,20 @@ const cameraFov = ref(45);
 const cameraNear = ref(0.1);
 const cameraFar = ref(1000);
 const enableWall = false;
+const outsideModelUrls = [
+  "/glb/outside/dimian.glb",
+  "/glb/outside/factory.glb",
+  "/glb/outside/waiwei.glb",
+  "/glb/outside/langezi.glb",
+  "/glb/outside/building-a.glb",
+  "/glb/outside/building-b.glb",
+  "/glb/outside/building-c.glb",
+  "/glb/outside/building-d.glb",
+  "/glb/outside/building-e.glb",
+  "/glb/outside/building-f.glb",
+  "/glb/outside/building-g.glb",
+  "/glb/outside/building-h.glb",
+];
 
 const defaultCameraPos = ref(readStoredVector("cameraPos", [-60, 70, 210]));
 const defaultCameraTarget = ref(readStoredVector("cameraTarget", [0, 0, 0]));
@@ -46,6 +60,9 @@ let controls;
 let animationFrame = 0;
 let wallUniforms = null;
 const loader = new GLTFLoader();
+const outsideSceneGroup = new THREE.Group();
+let outsideModelsFinished = 0;
+let outsideEdgeShadow = null;
 
 function readStoredVector(key, fallback) {
   try {
@@ -102,9 +119,10 @@ function initScene() {
   controls.target.set(...defaultCameraTarget.value);
   controls.update();
 
+  scene.add(outsideSceneGroup);
   addLights();
   loadEnvironment();
-  loadModel("/prisonhouse.glb");
+  loadOutsideModels();
   if (enableWall) {
     loadWall("/wall.glb");
   }
@@ -137,13 +155,123 @@ function loadEnvironment() {
   });
 }
 
-function loadModel(url, position = [0, 0, 0], scale = 1) {
+function loadModel(
+  url,
+  position = [0, 0, 0],
+  scale = 1,
+  parent = scene,
+  onComplete = null,
+) {
   loader.load(url, (gltf) => {
     const model = gltf.scene;
     model.position.set(...position);
     model.scale.setScalar(scale);
-    scene.add(model);
+    parent.add(model);
+    onComplete?.(null, model);
+  }, undefined, (error) => {
+    console.error(`Failed to load model: ${url}`, error);
+    onComplete?.(error, null);
   });
+}
+
+function loadOutsideModels() {
+  outsideModelsFinished = 0;
+  outsideModelUrls.forEach((url) => {
+    loadModel(url, [0, 0, 0], 1, outsideSceneGroup, () => {
+      outsideModelsFinished += 1;
+      if (outsideModelsFinished === outsideModelUrls.length) {
+        addOutsideEdgeShadow();
+      }
+    });
+  });
+}
+
+function addOutsideEdgeShadow() {
+  if (!outsideSceneGroup.children.length) return;
+
+  outsideSceneGroup.updateWorldMatrix(true, true);
+  const bounds = new THREE.Box3().setFromObject(outsideSceneGroup);
+  if (bounds.isEmpty()) return;
+
+  if (outsideEdgeShadow) {
+    outsideEdgeShadow.geometry.dispose();
+    outsideEdgeShadow.material.dispose();
+    scene.remove(outsideEdgeShadow);
+    outsideEdgeShadow = null;
+  }
+
+  const width = bounds.max.x - bounds.min.x;
+  const depth = bounds.max.z - bounds.min.z;
+  const centerX = (bounds.min.x + bounds.max.x) * 0.5;
+  const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
+  const outerFade = THREE.MathUtils.clamp(Math.max(width, depth) * 0.08, 10, 18);
+  const innerFade = THREE.MathUtils.clamp(outerFade * 0.3, 3, 6);
+
+  const geometry = new THREE.PlaneGeometry(
+    width + outerFade * 2,
+    depth + outerFade * 2,
+  );
+
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uInnerSize: { value: new THREE.Vector2(width, depth) },
+      uOuterSize: { value: new THREE.Vector2(width + outerFade * 2, depth + outerFade * 2) },
+      uInnerFade: { value: innerFade },
+      uOuterFade: { value: outerFade },
+      uMaxOpacity: { value: 0.5 },
+      uColor: { value: new THREE.Color(0x000000) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec2 uInnerSize;
+      uniform vec2 uOuterSize;
+      uniform float uInnerFade;
+      uniform float uOuterFade;
+      uniform float uMaxOpacity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+
+      float rectSdf(vec2 point, vec2 halfSize) {
+        vec2 delta = abs(point) - halfSize;
+        return length(max(delta, 0.0)) + min(max(delta.x, delta.y), 0.0);
+      }
+
+      void main() {
+        vec2 localPoint = (vUv - 0.5) * uOuterSize;
+        float distanceToEdge = rectSdf(localPoint, uInnerSize * 0.5);
+        float alpha = 0.0;
+
+        if (distanceToEdge <= 0.0) {
+          alpha = (1.0 - smoothstep(0.0, uInnerFade, -distanceToEdge)) * uMaxOpacity;
+        } else {
+          alpha = (1.0 - smoothstep(0.0, uOuterFade, distanceToEdge)) * uMaxOpacity;
+        }
+
+        if (alpha <= 0.001) {
+          discard;
+        }
+
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+
+  outsideEdgeShadow = new THREE.Mesh(geometry, material);
+  outsideEdgeShadow.rotation.x = -Math.PI / 2;
+  outsideEdgeShadow.position.set(centerX, bounds.min.y + 0.12, centerZ);
+  outsideEdgeShadow.renderOrder = 2;
+  scene.add(outsideEdgeShadow);
 }
 
 function loadWall(url, position = [0, 0, 0], scale = 1) {

@@ -19,24 +19,26 @@ const visibleAlerts = computed(() => {
 const layeredAlerts = computed(() => {
   const list = visibleAlerts.value;
   if (!list.length) return [];
-  return list.map((alert, index) => ({
-    alert,
-    stackIndex: index,
-    layer: Math.abs(index - carouselIndex.value),
-    zIndex: index === carouselIndex.value
-      ? list.length * 10
-      : list.length * 10 - Math.abs(index - carouselIndex.value) * 2 - (index < carouselIndex.value ? 1 : 0),
-  }));
+  return list.map((_, offset) => {
+    const sourceIndex = (carouselIndex.value + offset) % list.length;
+    return {
+      alert: list[sourceIndex],
+      stackIndex: offset,
+      layer: offset,
+      zIndex: list.length * 10 - offset * 2,
+    };
+  });
 });
 
 function nextAlert() {
   if (visibleAlerts.value.length <= 1) return;
-  carouselIndex.value = Math.min(carouselIndex.value + 1, visibleAlerts.value.length - 1);
+  carouselIndex.value = (carouselIndex.value + 1) % visibleAlerts.value.length;
 }
 
 function previousAlert() {
   if (visibleAlerts.value.length <= 1) return;
-  carouselIndex.value = Math.max(carouselIndex.value - 1, 0);
+  carouselIndex.value =
+    (carouselIndex.value - 1 + visibleAlerts.value.length) % visibleAlerts.value.length;
 }
 
 function handleWheel(event) {
@@ -90,7 +92,7 @@ watch(visibleAlerts, (list) => {
       <article
         v-for="item in layeredAlerts"
         :key="item.alert.id"
-        :class="['alert-card', { 'is-active': item.layer === 0 }]"
+        :class="['alert-card', { 'is-active': item.stackIndex === 0 }]"
         :style="{
           '--alert-position': item.stackIndex,
           '--alert-layer': item.layer,

@@ -12,24 +12,30 @@ import TopTitle from "./TopTitle.vue";
 
 <template>
   <div class="dashboard-hud">
-    <TopTitle />
+    <div class="dashboard-hud__glass dashboard-hud__glass--top">
+      <TopTitle />
+    </div>
 
-    <aside class="dashboard-hud__left">
-      <DeviceOverview />
-      <TaskOverview />
-      <ActivityLog />
-      <AlertRecords />
-    </aside>
+    <div class="dashboard-hud__glass dashboard-hud__glass--left">
+      <aside class="dashboard-hud__left">
+        <DeviceOverview />
+        <TaskOverview />
+        <ActivityLog />
+        <AlertRecords />
+      </aside>
+    </div>
 
     <main class="dashboard-hud__center">
       <RobotInfoCard />
     </main>
 
-    <aside class="dashboard-hud__right">
-      <SceneSelector />
-      <TaskList />
-      <DeviceList />
-    </aside>
+    <div class="dashboard-hud__glass dashboard-hud__glass--right">
+      <aside class="dashboard-hud__right">
+        <SceneSelector />
+        <TaskList />
+        <DeviceList />
+      </aside>
+    </div>
   </div>
 </template>
 
@@ -55,37 +61,73 @@ import TopTitle from "./TopTitle.vue";
   pointer-events: auto;
 }
 
-.dashboard-hud__left,
-.dashboard-hud__right {
+.dashboard-hud__glass {
   position: absolute;
-  top: 56px;
-  bottom: 12px;
-  display: grid;
-  gap: 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: rgb(0 0 0 / 50%);
+  backdrop-filter: blur(100px);
+  -webkit-backdrop-filter: blur(100px);
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.dashboard-hud__glass--top {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 73px;
+}
+
+.dashboard-hud__glass--left,
+.dashboard-hud__glass--right {
+  top: 73px;
+  bottom: 0;
   width: min(21vw, 390px);
   min-width: 330px;
-  pointer-events: auto;
+  padding: 0 10px 0 10px;
+}
+
+.dashboard-hud__glass--left {
+  left: 0;
+}
+
+.dashboard-hud__glass--right {
+  right: 0;
 }
 
 .dashboard-hud__left {
-  left: 10px;
+  display: grid;
+  gap: 12px;
+  height: 100%;
   grid-template-rows: auto auto auto 1fr;
+  pointer-events: auto;
 }
 
 .dashboard-hud__right {
-  right: 10px;
+  display: grid;
+  gap: 12px;
+  height: 100%;
   grid-template-rows: 56px auto 1fr;
+  pointer-events: auto;
 }
 
 .dashboard-hud__center {
   position: absolute;
   inset: 73px min(22vw, 410px) 0 min(22vw, 410px);
+  overflow: hidden;
   pointer-events: none;
+  isolation: isolate;
+}
+
+.dashboard-hud__center :deep(.robot-card) {
+  position: absolute;
+  z-index: 1;
 }
 
 @media (max-width: 1180px) {
-  .dashboard-hud__left,
-  .dashboard-hud__right {
+  .dashboard-hud__glass--left,
+  .dashboard-hud__glass--right {
     width: 300px;
     min-width: 300px;
   }
