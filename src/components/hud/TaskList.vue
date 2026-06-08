@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from "vue";
-import dashboardData from "./dashboardData.json";
+import dashboardData from "./dashboardData.js";
 import HudPanel from "./HudPanel.vue";
 import ProgressDots from "./ProgressDots.vue";
 

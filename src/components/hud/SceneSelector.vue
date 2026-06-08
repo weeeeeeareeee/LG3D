@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from "vue";
-import dashboardData from "./dashboardData.json";
+import dashboardData from "./dashboardData.js";
 
 const selectedScene = ref(["一区", "生产车间", "3楼"]);
 </script>
@@ -16,8 +16,7 @@ const selectedScene = ref(["一区", "生产车间", "3楼"]);
       :options="dashboardData.scenes"
       separator="/"
       placeholder="请选择场景"
-    >
-    </el-cascader>
+    />
   </div>
 </template>
 

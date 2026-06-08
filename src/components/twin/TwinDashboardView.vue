@@ -20,6 +20,12 @@ import {
   CSS2DRenderer,
 } from "three/addons/renderers/CSS2DRenderer.js";
 import DashboardHud from "../hud/DashboardHud.vue";
+import {
+  onlineDevices,
+  selectedDeviceId,
+  setSelectedDeviceFocusFrame,
+  setSelectedDeviceScreenPosition,
+} from "../hud/hudState.js";
 import { environmentPreloadStore } from "../../loading/environmentPreloadStore.js";
 import { gltfPreloadStore } from "../../loading/gltfPreloadStore.js";
 import {
@@ -33,7 +39,11 @@ import {
   getLabelAnchorPosition,
   resolveInteractiveBuildingRoot,
 } from "./buildingSceneUtils.js";
-import { DEVICE_MODEL_DEFS } from "./deviceSceneConfig.js";
+import { resolveDeviceCameraFocusTarget } from "./deviceCameraFocus.js";
+import { resolveDeviceHudAnchorWorld } from "./deviceHudAnchor.js";
+import { resolveDeviceScreenFrame } from "./deviceHudProjection.js";
+import { normalizeDeviceModelOrigin } from "./deviceModelPlacement.js";
+import { buildDeviceSceneEntries } from "./deviceSceneLayout.js";
 
 defineEmits(["logout"]);
 
@@ -119,11 +129,18 @@ const loader = new GLTFLoader();
 const outsideSceneGroup = new THREE.Group();
 const deviceSceneGroup = new THREE.Group();
 const interactiveBuildings = new Map();
+const deviceSceneInstances = new Map();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const bloomLayer = new THREE.Layers();
 let outsideModelsFinished = 0;
 let outsideEdgeShadow = null;
+let deviceSceneSyncToken = 0;
+const deviceFocusTarget = {
+  target: new THREE.Vector3(),
+  active: false,
+  trackingDeviceId: null,
+};
 
 bloomLayer.set(HOVER_BLOOM_LAYER);
 
@@ -190,7 +207,7 @@ function initScene() {
   addLights();
   loadEnvironment();
   loadOutsideModels();
-  loadDeviceModels();
+  syncDeviceSceneInstances(deviceSceneEntries.value);
   if (enableWall) {
     loadWall("/wall.glb");
   }
@@ -331,42 +348,88 @@ function loadOutsideModels() {
   });
 }
 
-function loadDeviceModels() {
-  DEVICE_MODEL_DEFS.forEach((definition) => {
-    loadModel(definition.url, definition.position, definition.scale, deviceSceneGroup, (error, model) => {
+const deviceSceneEntries = computed(() => buildDeviceSceneEntries(onlineDevices.value));
+const selectedDeviceSceneEntry = computed(() => (
+  deviceSceneEntries.value.find((entry) => entry.deviceId === selectedDeviceId.value) ?? null
+));
+
+function clearDeviceSceneInstances() {
+  deviceSceneInstances.forEach(({ model }) => {
+    deviceSceneGroup.remove(model);
+  });
+  deviceSceneInstances.clear();
+}
+
+function syncDeviceSceneInstances(entries) {
+  deviceSceneSyncToken += 1;
+  const syncToken = deviceSceneSyncToken;
+
+  clearDeviceSceneInstances();
+
+  entries.forEach((entry) => {
+    loadModel(entry.url, entry.position, entry.scale, deviceSceneGroup, (error, model) => {
+      if (syncToken !== deviceSceneSyncToken) {
+        if (model) {
+          deviceSceneGroup.remove(model);
+        }
+        return;
+      }
       if (error || !model) return;
 
-      recenterModelAtOrigin(model);
-      model.name = definition.id;
-      model.position.set(...definition.position);
-      model.rotation.set(...definition.rotation);
-      model.userData.deviceType = definition.type;
+      normalizeDeviceModelOrigin(model);
+      model.name = entry.deviceId;
+      model.position.set(...entry.position);
+      model.rotation.set(...entry.rotation);
+      model.userData.deviceId = entry.deviceId;
+      model.userData.deviceType = entry.type;
+
+      const bounds = new THREE.Box3().setFromObject(model);
+      const anchorWorld = resolveDeviceHudAnchorWorld(bounds);
+      const hudAnchorLocal = model.worldToLocal(anchorWorld.clone());
+
+      deviceSceneInstances.set(entry.deviceId, {
+        model,
+        hudAnchorLocal,
+      });
     });
   });
 }
 
-function recenterModelAtOrigin(model) {
-  const originalPosition = model.position.clone();
-  const originalQuaternion = model.quaternion.clone();
-  const originalScale = model.scale.clone();
+function focusSelectedDevice(entry) {
+  if (!camera || !controls || !entry) return;
 
-  model.position.set(0, 0, 0);
-  model.quaternion.identity();
-  model.scale.set(1, 1, 1);
-  model.updateWorldMatrix(true, true);
+  deviceFocusTarget.active = true;
+  deviceFocusTarget.trackingDeviceId = entry.deviceId;
+}
 
-  const bounds = new THREE.Box3().setFromObject(model);
-  if (!bounds.isEmpty()) {
-    const center = bounds.getCenter(new THREE.Vector3());
-    model.children.forEach((child) => {
-      child.position.sub(center);
-    });
+function syncSelectedDeviceHudPosition() {
+  if (!renderer || !camera || !deviceFocusTarget.trackingDeviceId) {
+    setSelectedDeviceScreenPosition(null);
+    setSelectedDeviceFocusFrame(null);
+    return;
   }
 
-  model.position.copy(originalPosition);
-  model.quaternion.copy(originalQuaternion);
-  model.scale.copy(originalScale);
-  model.updateWorldMatrix(true, true);
+  const instance = deviceSceneInstances.get(deviceFocusTarget.trackingDeviceId);
+  if (!instance) {
+    setSelectedDeviceScreenPosition(null);
+    setSelectedDeviceFocusFrame(null);
+    return;
+  }
+
+  const bounds = new THREE.Box3().setFromObject(instance.model);
+  const screenFrame = resolveDeviceScreenFrame(bounds, camera, {
+    width: renderer.domElement.clientWidth,
+    height: renderer.domElement.clientHeight,
+  });
+
+  if (!screenFrame) {
+    setSelectedDeviceScreenPosition(null);
+    setSelectedDeviceFocusFrame(null);
+    return;
+  }
+
+  setSelectedDeviceScreenPosition(screenFrame.screenPosition);
+  setSelectedDeviceFocusFrame(screenFrame.focusFrame);
 }
 
 function markOutsideModelFinished(totalOutsideModels) {
@@ -780,7 +843,26 @@ function animate() {
     wallUniforms.uTime.value += 0.016;
   }
 
+  if (deviceFocusTarget.active && camera && controls && deviceFocusTarget.trackingDeviceId) {
+    const entry = selectedDeviceSceneEntry.value;
+    const instance = deviceSceneInstances.get(deviceFocusTarget.trackingDeviceId);
+
+    if (entry && instance) {
+      const focusTarget = resolveDeviceCameraFocusTarget({
+        position: entry.position,
+        currentPosition: instance.model.position.toArray(),
+        scale: entry.scale,
+        focusTarget: entry.focusTarget,
+      });
+
+      deviceFocusTarget.target.set(...focusTarget);
+    }
+
+    controls.target.lerp(deviceFocusTarget.target, 0.1);
+  }
+
   controls?.update();
+  syncSelectedDeviceHudPosition();
   if (ENABLE_HOVER_BLOOM) {
     renderSceneWithHoverBloom();
   } else {
@@ -826,6 +908,9 @@ function disposeScene() {
   renderer?.domElement?.removeEventListener("pointerleave", handlePointerLeave);
   controls?.dispose();
   interactiveBuildings.clear();
+  clearDeviceSceneInstances();
+  setSelectedDeviceScreenPosition(null);
+  setSelectedDeviceFocusFrame(null);
   hoveredBuildingId.value = null;
   scene?.traverse((object) => {
     if (!object.isMesh) return;
@@ -885,6 +970,22 @@ watch(hoverShellOffsetRatio, () => {
 
 watch([hoverBloomStrength, hoverBloomRadius, hoverBloomThreshold], () => {
   updateHoverBloomPass();
+});
+
+watch(deviceSceneEntries, (entries) => {
+  if (!scene) return;
+  syncDeviceSceneInstances(entries);
+}, { deep: true });
+
+watch(selectedDeviceSceneEntry, (entry) => {
+  if (!entry) {
+    deviceFocusTarget.active = false;
+    deviceFocusTarget.trackingDeviceId = null;
+    setSelectedDeviceScreenPosition(null);
+    setSelectedDeviceFocusFrame(null);
+    return;
+  }
+  focusSelectedDevice(entry);
 });
 
 onMounted(async () => {

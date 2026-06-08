@@ -16,3 +16,13 @@ test("TwinDashboardView uses the requested hover glow default values", () => {
   assert.match(twinDashboardViewSource, /const hoverBloomRadius = ref\(0\.2\);/);
   assert.match(twinDashboardViewSource, /const hoverBloomThreshold = ref\(0\.2\);/);
 });
+
+test("TwinDashboardView only lerps the camera target when following a selected device", () => {
+  assert.match(twinDashboardViewSource, /controls\.target\.lerp\(deviceFocusTarget\.target, 0\.1\);/);
+  assert.doesNotMatch(twinDashboardViewSource, /camera\.position\.lerp\(deviceFocusTarget\./);
+});
+
+test("TwinDashboardView does not draw a BoxHelper outline for selected devices", () => {
+  assert.doesNotMatch(twinDashboardViewSource, /new THREE\.BoxHelper\(/);
+  assert.doesNotMatch(twinDashboardViewSource, /helper\.visible = deviceId === selectedDeviceId\.value/);
+});

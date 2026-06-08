@@ -106,8 +106,15 @@
       "id": "device-1",
       "name": "Robot-124",
       "type": "robot",
-      "state": "pause",
+      "state": "run",
       "task": "每日上午生产车间巡视任务",
+      "scene": {
+        "position": [-8.5, 0.04, 18.2],
+        "rotation": [0, 0.45, 0],
+        "scale": 0.6,
+        "focusTarget": [-8.5, 2.6, 18.2],
+        "cameraOffset": [16, 9, 15]
+      },
       "marker": {
         "progress": 56,
         "position": { "top": 38, "left": 49 },
@@ -120,6 +127,13 @@
       "type": "dog",
       "state": "run",
       "task": "每日厂区重点区域巡检任务",
+      "scene": {
+        "position": [-18.2, 0.04, 6.5],
+        "rotation": [0, 0.18, 0],
+        "scale": 0.6,
+        "focusTarget": [-18.2, 1.8, 6.5],
+        "cameraOffset": [12, 7, 11]
+      },
       "marker": {
         "progress": 72,
         "position": { "top": 47, "left": 42 },
@@ -132,6 +146,13 @@
       "type": "uav",
       "state": "pause",
       "task": "每日厂区空中巡检任务",
+      "scene": {
+        "position": [-6.5, 11.5, 31.8],
+        "rotation": [0, 1.15, 0],
+        "scale": 0.6,
+        "focusTarget": [-6.5, 8.4, 31.8],
+        "cameraOffset": [17, 8, 12]
+      },
       "marker": {
         "progress": 100,
         "position": { "top": 30, "left": 57 },
@@ -144,6 +165,13 @@
       "type": "robot",
       "state": "pause",
       "task": "生产线夜间安全巡逻任务",
+      "scene": {
+        "position": [19.4, 0.04, -10.8],
+        "rotation": [0, -0.26, 0],
+        "scale": 0.6,
+        "focusTarget": [19.4, 2.6, -10.8],
+        "cameraOffset": [14, 8, 13]
+      },
       "marker": {
         "progress": 44,
         "position": { "top": 42, "left": 55 },
@@ -156,6 +184,13 @@
       "type": "dog",
       "state": "run",
       "task": "仓储区温湿度巡检任务",
+      "scene": {
+        "position": [10.6, 0.04, 24.8],
+        "rotation": [0, -0.52, 0],
+        "scale": 0.6,
+        "focusTarget": [10.6, 1.8, 24.8],
+        "cameraOffset": [12, 7, 10]
+      },
       "marker": {
         "progress": 63,
         "position": { "top": 54, "left": 48 },
@@ -168,6 +203,13 @@
       "type": "uav",
       "state": "run",
       "task": "每日消防通道巡查任务",
+      "scene": {
+        "position": [22.5, 13.2, 10.4],
+        "rotation": [0, 0.95, 0],
+        "scale": 0.6,
+        "focusTarget": [22.5, 9.2, 10.4],
+        "cameraOffset": [18, 9, 11]
+      },
       "marker": {
         "progress": 88,
         "position": { "top": 34, "left": 45 },

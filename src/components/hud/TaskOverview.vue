@@ -1,6 +1,6 @@
 <script setup>
 import HudPanel from "./HudPanel.vue";
-import dashboardData from "./dashboardData.json";
+import dashboardData from "./dashboardData.js";
 
 const rows = dashboardData.taskOverview;
 </script>

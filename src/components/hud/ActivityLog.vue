@@ -1,7 +1,7 @@
 <script setup>
 import HudIcon from "./HudIcon.vue";
 import HudPanel from "./HudPanel.vue";
-import dashboardData from "./dashboardData.json";
+import dashboardData from "./dashboardData.js";
 import { hudIcons } from "./hudIcons";
 
 const logs = dashboardData.activityLogs;

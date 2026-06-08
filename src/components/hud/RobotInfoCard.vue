@@ -3,39 +3,48 @@ import { computed } from "vue";
 import FocusFrame from "./FocusFrame.vue";
 import HudIcon from "./HudIcon.vue";
 import { deviceActionIcons, hudIcons } from "./hudIcons";
-import { devices } from "./hudState";
+import {
+  pauseDevice,
+  selectedDevice,
+  selectedDeviceFocusFrame,
+  selectedDeviceScreenPosition,
+} from "./hudState";
+import {
+  resolveRobotCardFocusFrame,
+  resolveRobotCardStyle,
+} from "./robotCardPosition.js";
 
-const markers = computed(() => devices.value
-  .filter((device) => device.state === "run" && device.marker)
-  .map((device) => ({
-    ...device,
-    ...device.marker,
-  })));
+const marker = computed(() => (
+  selectedDevice.value?.marker
+    ? { ...selectedDevice.value, ...selectedDevice.value.marker }
+    : null
+));
 
-function pauseDevice(marker) {
-  const device = devices.value.find((item) => item.id === marker.id);
-  if (device) {
-    device.state = "pause";
-  }
-}
+const focusFrame = computed(() => resolveRobotCardFocusFrame(
+  marker.value,
+  selectedDeviceFocusFrame.value,
+));
+
+const markerStyle = computed(() => resolveRobotCardStyle(
+  marker.value,
+  selectedDeviceScreenPosition.value,
+  selectedDeviceFocusFrame.value,
+));
 </script>
 
 <template>
   <article
-    v-for="marker in markers"
+    v-if="marker"
     :key="marker.id"
     class="robot-card"
-    :style="{
-      '--marker-top': `${marker.position.top}%`,
-      '--marker-left': `${marker.position.left}%`,
-    }"
+    :style="markerStyle"
   >
     <FocusFrame
-      :x="marker.focus.x"
-      :y="marker.focus.y"
-      :w="marker.focus.w"
-      :h="marker.focus.h"
-      :connector="marker.focus.connector"
+      :x="focusFrame.x"
+      :y="focusFrame.y"
+      :w="focusFrame.w"
+      :h="focusFrame.h"
+      :connector="focusFrame.connector"
     />
     <div class="robot-card__content">
       <h2><span />{{ marker.name }}</h2>
@@ -54,7 +63,7 @@ function pauseDevice(marker) {
           class="robot-card__pause"
           type="button"
           aria-label="暂停任务"
-          @click="pauseDevice(marker)"
+          @click="pauseDevice(marker.id)"
         >
           <HudIcon
             :src="hudIcons.actionPause"
@@ -68,12 +77,8 @@ function pauseDevice(marker) {
 
 <style scoped>
 .robot-card {
-  position: absolute;
-  top: var(--marker-top);
-  left: var(--marker-left);
   width: 330px;
   height: 128px;
-  transform: translate(-50%, -50%);
   pointer-events: auto;
 }
 

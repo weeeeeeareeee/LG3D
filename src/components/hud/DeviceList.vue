@@ -3,27 +3,37 @@ import { computed, ref } from "vue";
 import HudIcon from "./HudIcon.vue";
 import HudPanel from "./HudPanel.vue";
 import { deviceActionIcons, deviceTypeIcons, hudIcons } from "./hudIcons";
-import { devices } from "./hudState";
+import {
+  clearSelectedDevice,
+  onlineDevices,
+  pauseDevice,
+  selectDevice,
+  selectedDeviceId,
+} from "./hudState";
 
 const filters = [
   { label: "全部", value: "all" },
   { label: "机器人", value: "robot" },
   { label: "机器狗", value: "dog" },
   { label: "无人机", value: "uav" },
-  { label: "工作中", value: "run" },
-  { label: "空闲中", value: "pause" },
 ];
 
 const activeFilter = ref("all");
 const visibleDevices = computed(() => {
-  if (activeFilter.value === "all") return devices.value;
-  return devices.value.filter((device) => (
-    device.type === activeFilter.value || device.state === activeFilter.value
-  ));
+  if (activeFilter.value === "all") return onlineDevices.value;
+  return onlineDevices.value.filter((device) => device.type === activeFilter.value);
 });
 
-function toggleDevice(device) {
-  device.state = device.state === "run" ? "pause" : "run";
+function handleSelect(device) {
+  if (selectedDeviceId.value === device.id) {
+    clearSelectedDevice();
+    return;
+  }
+  selectDevice(device.id);
+}
+
+function handlePause(device) {
+  pauseDevice(device.id);
 }
 </script>
 
@@ -48,6 +58,8 @@ function toggleDevice(device) {
         v-for="device in visibleDevices"
         :key="device.id"
         class="device-item"
+        :class="{ 'is-selected': selectedDeviceId === device.id }"
+        @click="handleSelect(device)"
       >
         <div class="device-item__title">
           <span :class="['device-item__badge', device.type]">
@@ -69,11 +81,10 @@ function toggleDevice(device) {
           />
           <span class="device-item__spacer" />
           <el-button
-            v-if="device.state === 'run'"
             class="play"
             circle
-            aria-label="启动"
-            @click="toggleDevice(device)"
+            aria-label="暂停"
+            @click.stop="handlePause(device)"
           >
             <HudIcon
               :src="hudIcons.actionPause"
@@ -82,23 +93,10 @@ function toggleDevice(device) {
             />
           </el-button>
           <el-button
-            v-else
-            class="pause"
-            circle
-            aria-label="暂停"
-            @click="toggleDevice(device)"
-          >
-            <HudIcon
-              :src="hudIcons.actionPlay"
-              label="启动设备"
-              :size="14"
-            />
-          </el-button>
-          <el-button
-            v-if="device.state === 'run'"
             class="power"
             circle
             aria-label="关机"
+            @click.stop
           >
             <HudIcon
               :src="hudIcons.actionPower"
@@ -163,6 +161,28 @@ function toggleDevice(device) {
   border-radius: 6px;
   background: rgb(19 36 56 / 68%);
   box-shadow: inset 0 0 14px rgb(74 151 255 / 6%);
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+
+.device-item.is-selected {
+  border-color: rgb(86 216 255 / 72%);
+  box-shadow:
+    0 0 0 1px rgb(86 216 255 / 24%),
+    inset 0 0 18px rgb(74 151 255 / 16%),
+    0 0 18px rgb(32 143 255 / 18%);
+  transform: translateY(-1px);
+}
+
+.device-item.is-selected .device-item__title {
+  background: linear-gradient(90deg, rgb(41 87 126 / 92%), rgb(35 59 89 / 82%));
+}
+
+.device-item.is-selected .device-item__actions {
+  background: linear-gradient(90deg, rgb(29 57 84 / 96%), rgb(17 33 52 / 92%));
 }
 
 .device-item__title,

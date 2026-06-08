@@ -33,3 +33,13 @@ test("DEVICE_MODEL_DEFS keeps the aerial device above the ground devices", () =>
   assert.equal(uav.position[1] > robot.position[1], true);
   assert.equal(uav.position[1] > dog.position[1], true);
 });
+
+test("DEVICE_MODEL_DEFS keeps compact base scales for device scenes", () => {
+  const scales = Object.fromEntries(
+    DEVICE_MODEL_DEFS.map((device) => [device.type, device.scale]),
+  );
+
+  assert.equal(scales.robot, 0.6);
+  assert.equal(scales.dog, 0.6);
+  assert.equal(scales.uav, 0.6);
+});
