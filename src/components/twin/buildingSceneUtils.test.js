@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 
 import {
+  createGlowBandLayout,
   createGlowDimensions,
   getLabelAnchorPosition,
   resolveInteractiveBuildingRoot,
@@ -31,6 +32,29 @@ test("createGlowDimensions expands the shell beyond the source bounds", () => {
   assert.equal(glow.size.y > 18, true);
   assert.equal(glow.size.z > 12, true);
   assert.deepEqual(glow.center.toArray(), [15, 9, 6]);
+});
+
+test("createGlowBandLayout keeps the inner glow edge flush with the building bounds", () => {
+  const bounds = new THREE.Box3(
+    new THREE.Vector3(10, 2, 20),
+    new THREE.Vector3(40, 26, 56),
+  );
+
+  const { verticalBands, groundBands } = createGlowBandLayout(bounds, {
+    spread: 5,
+    groundHeight: 1.6,
+    groundLift: 0.2,
+  });
+
+  assert.equal(verticalBands.length, 4);
+  assert.equal(groundBands.length, 4);
+
+  const [frontBand, backBand, leftBand, rightBand] = verticalBands;
+
+  assert.equal(frontBand.center.z + (frontBand.size.z / 2), bounds.min.z);
+  assert.equal(backBand.center.z - (backBand.size.z / 2), bounds.max.z);
+  assert.equal(leftBand.center.x + (leftBand.size.x / 2), bounds.min.x);
+  assert.equal(rightBand.center.x - (rightBand.size.x / 2), bounds.max.x);
 });
 
 test("resolveInteractiveBuildingRoot walks up parents until it finds building metadata", () => {

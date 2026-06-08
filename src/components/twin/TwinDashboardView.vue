@@ -21,6 +21,7 @@ import {
   resolveBuildingHighlight,
 } from "./buildingHighlightState.js";
 import {
+  createGlowBandLayout,
   createGlowDimensions,
   getLabelAnchorPosition,
   resolveInteractiveBuildingRoot,
@@ -251,7 +252,18 @@ function markOutsideModelFinished(totalOutsideModels) {
 function createBuildingLabel(definition, model, bounds) {
   const element = document.createElement("div");
   element.className = "building-label";
-  element.textContent = definition.label;
+
+  const frame = document.createElement("img");
+  frame.className = "building-label__frame";
+  frame.src = "/lanhu/title.png";
+  frame.alt = "";
+  frame.setAttribute("aria-hidden", "true");
+
+  const text = document.createElement("span");
+  text.className = "building-label__text";
+  text.textContent = definition.label;
+
+  element.append(frame, text);
 
   const labelObject = new CSS2DObject(element);
   const anchorWorld = getLabelAnchorPosition(bounds, definition.labelOffset);
@@ -262,28 +274,100 @@ function createBuildingLabel(definition, model, bounds) {
 }
 
 function createBuildingGlow(bounds) {
-  const { size, center } = createGlowDimensions(bounds, 1.06);
   const glowGroup = new THREE.Group();
-  const width = Math.max(size.x, 1);
-  const height = Math.max(size.y, 1);
-  const depth = Math.max(size.z, 1);
-  const baseRadius = Math.max(width, depth) * 0.85;
+  const layout = createGlowBandLayout(bounds, {
+    spread: 6,
+    groundHeight: 1.9,
+    groundLift: 0.18,
+  });
+  const materials = [];
 
-  const shellMaterial = new THREE.MeshBasicMaterial({
-    color: new THREE.Color("#36c5ff"),
-    transparent: true,
-    opacity: 0,
-    side: THREE.BackSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
+  function createBandMaterial(band) {
+    const axisIndex = band.axis === "x" ? 0 : 2;
+    const halfThickness = band.axis === "x"
+      ? band.size.x * 0.5
+      : band.size.z * 0.5;
+
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uColor: { value: new THREE.Color("#19bbff") },
+        uOpacity: { value: 0 },
+        uAxisIndex: { value: axisIndex },
+        uInnerSign: { value: band.innerSign },
+        uHalfThickness: { value: halfThickness },
+      },
+      vertexShader: `
+        varying vec3 vLocalPosition;
+
+        void main() {
+          vLocalPosition = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uAxisIndex;
+        uniform float uInnerSign;
+        uniform float uHalfThickness;
+        varying vec3 vLocalPosition;
+
+        float getAxisValue(vec3 point, float axisIndex) {
+          if (axisIndex < 0.5) return point.x;
+          if (axisIndex < 1.5) return point.y;
+          return point.z;
+        }
+
+        void main() {
+          float axisValue = getAxisValue(vLocalPosition, uAxisIndex);
+          float outwardProgress = clamp(
+            (uHalfThickness - (axisValue * uInnerSign)) / (uHalfThickness * 2.0),
+            0.0,
+            1.0
+          );
+
+          float alpha = pow(1.0 - outwardProgress, 1.85) * uOpacity;
+
+          if (alpha <= 0.001) {
+            discard;
+          }
+
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+    });
+
+    materials.push(material);
+    return material;
+  }
+
+  function createBandMesh(band) {
+    const geometry = new THREE.BoxGeometry(
+      Math.max(band.size.x, 0.1),
+      Math.max(band.size.y, 0.1),
+      Math.max(band.size.z, 0.1),
+    );
+
+    const mesh = new THREE.Mesh(
+      geometry,
+      createBandMaterial(band),
+    );
+    mesh.position.copy(band.center);
+    mesh.renderOrder = 5;
+    return mesh;
+  }
+
+  [...layout.verticalBands, ...layout.groundBands].forEach((band) => {
+    glowGroup.add(createBandMesh(band));
   });
 
-  const shellMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(width, height, depth),
-    shellMaterial,
-  );
-
-  const baseMaterial = new THREE.ShaderMaterial({
+  const { size, center } = createGlowDimensions(bounds, 1.01);
+  const topGlowMaterial = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     depthTest: false,
@@ -319,23 +403,22 @@ function createBuildingGlow(bounds) {
       }
     `,
   });
+  materials.push(topGlowMaterial);
 
-  const baseMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(baseRadius * 2, baseRadius * 2),
-    baseMaterial,
+  const topGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(Math.max(size.x, 1), Math.max(size.z, 1)),
+    topGlowMaterial,
   );
-  baseMesh.rotation.x = -Math.PI / 2;
-  baseMesh.position.y = -(height * 0.5) + 0.24;
-  baseMesh.renderOrder = 5;
+  topGlow.rotation.x = -Math.PI / 2;
+  topGlow.position.set(center.x, bounds.min.y + 0.22, center.z);
+  topGlow.renderOrder = 5;
 
-  glowGroup.add(shellMesh);
-  glowGroup.add(baseMesh);
-  glowGroup.position.copy(center);
+  glowGroup.add(topGlow);
   glowGroup.visible = false;
   glowGroup.renderOrder = 5;
   glowGroup.userData.highlightState = BUILDING_HIGHLIGHT.IDLE;
-  glowGroup.userData.shellMaterial = shellMaterial;
-  glowGroup.userData.baseMaterial = baseMaterial;
+  glowGroup.userData.materials = materials;
+  glowGroup.userData.topGlowMaterial = topGlowMaterial;
   return glowGroup;
 }
 
@@ -364,16 +447,17 @@ function registerInteractiveBuilding(definition, model) {
 
 function applyGlowStyle(building, state) {
   const { glowMesh } = building;
-  const shellMaterial = glowMesh.userData.shellMaterial;
-  const baseMaterial = glowMesh.userData.baseMaterial;
+  const materials = glowMesh.userData.materials;
+  const topGlowMaterial = glowMesh.userData.topGlowMaterial;
 
   glowMesh.userData.highlightState = state;
 
   if (state === BUILDING_HIGHLIGHT.IDLE) {
     glowMesh.visible = false;
     glowMesh.scale.setScalar(1);
-    shellMaterial.opacity = 0;
-    baseMaterial.uniforms.uOpacity.value = 0;
+    materials.forEach((material) => {
+      material.uniforms.uOpacity.value = 0;
+    });
     return;
   }
 
@@ -383,8 +467,10 @@ function applyGlowStyle(building, state) {
 
   glowMesh.visible = true;
   glowMesh.scale.setScalar(style.scale);
-  shellMaterial.opacity = style.shellOpacity;
-  baseMaterial.uniforms.uOpacity.value = style.baseOpacity;
+  materials.forEach((material) => {
+    material.uniforms.uOpacity.value = style.shellOpacity;
+  });
+  topGlowMaterial.uniforms.uOpacity.value = style.baseOpacity;
 }
 
 function applyBuildingHighlightState() {
@@ -601,11 +687,13 @@ function animate() {
   const pulse = 0.85 + Math.sin(performance.now() * 0.006) * 0.15;
   interactiveBuildings.forEach((building) => {
     if (building.glowMesh.userData.highlightState !== BUILDING_HIGHLIGHT.SELECTED) return;
+    const materials = building.glowMesh.userData.materials;
+    const topGlowMaterial = building.glowMesh.userData.topGlowMaterial;
 
-    building.glowMesh.userData.shellMaterial.opacity =
-      SELECTED_GLOW_STYLE.shellOpacity * pulse;
-    building.glowMesh.userData.baseMaterial.uniforms.uOpacity.value =
-      SELECTED_GLOW_STYLE.baseOpacity * pulse;
+    materials.forEach((material) => {
+      material.uniforms.uOpacity.value = SELECTED_GLOW_STYLE.shellOpacity * pulse;
+    });
+    topGlowMaterial.uniforms.uOpacity.value = SELECTED_GLOW_STYLE.baseOpacity * pulse;
   });
 
   controls?.update();
