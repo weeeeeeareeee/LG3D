@@ -10,12 +10,13 @@ import {
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
 import {
   CSS2DObject,
   CSS2DRenderer,
 } from "three/addons/renderers/CSS2DRenderer.js";
 import DashboardHud from "../hud/DashboardHud.vue";
+import { environmentPreloadStore } from "../../loading/environmentPreloadStore.js";
+import { gltfPreloadStore } from "../../loading/gltfPreloadStore.js";
 import {
   BUILDING_HIGHLIGHT,
   resolveBuildingHighlight,
@@ -194,10 +195,12 @@ function addLights() {
 }
 
 function loadEnvironment() {
-  new EXRLoader().load("/daytime.exr", (texture) => {
+  environmentPreloadStore.preload("/daytime.exr").then((texture) => {
     texture.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = texture;
     scene.background = texture;
+  }).catch((error) => {
+    console.error("Failed to load environment texture: /daytime.exr", error);
   });
 }
 
@@ -208,13 +211,12 @@ function loadModel(
   parent = scene,
   onComplete = null,
 ) {
-  loader.load(url, (gltf) => {
-    const model = gltf.scene;
+  gltfPreloadStore.instantiate(url).then((model) => {
     model.position.set(...position);
     model.scale.setScalar(scale);
     parent.add(model);
     onComplete?.(null, model);
-  }, undefined, (error) => {
+  }).catch((error) => {
     console.error(`Failed to load model: ${url}`, error);
     onComplete?.(error, null);
   });
@@ -687,6 +689,7 @@ function animate() {
   const pulse = 0.85 + Math.sin(performance.now() * 0.006) * 0.15;
   interactiveBuildings.forEach((building) => {
     if (building.glowMesh.userData.highlightState !== BUILDING_HIGHLIGHT.SELECTED) return;
+
     const materials = building.glowMesh.userData.materials;
     const topGlowMaterial = building.glowMesh.userData.topGlowMaterial;
 
