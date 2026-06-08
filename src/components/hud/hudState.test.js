@@ -243,7 +243,7 @@ test("createHudDeviceState falls back to null for invalid scene.path points", as
   assert.equal(state.devices.value[1].scene.path, null);
 });
 
-test("dashboardData assigns closed stadium loops with type-based start sections for online devices", () => {
+test("dashboardData assigns recorded default routes from device path data", () => {
   const onlineDevices = dashboardData.devices.filter((device) => device.state === "run");
 
   assert.equal(onlineDevices.length > 0, true);
@@ -251,22 +251,14 @@ test("dashboardData assigns closed stadium loops with type-based start sections 
   onlineDevices.forEach((device) => {
     assert.equal(device.scene.path.closed, true);
     assert.deepEqual(device.scene.position, device.scene.path.points[0]);
+    assert.ok(device.scene.path.points.length >= 2);
+
+    if (device.type === "uav") {
+      assert.ok(device.scene.path.points.every((point) => point[1] >= 10));
+    } else {
+      assert.ok(device.scene.path.points.every((point) => point[1] === 0.04));
+    }
   });
-
-  const robot = onlineDevices.find((device) => device.type === "robot");
-  const dogs = onlineDevices.filter((device) => device.type === "dog");
-  const uav = onlineDevices.find((device) => device.type === "uav");
-
-  assert.ok(robot.scene.position[0] > -8);
-  assert.ok(robot.scene.position[2] > 12);
-
-  dogs.forEach((device) => {
-    assert.ok(device.scene.position[0] > 24);
-    assert.ok(device.scene.position[2] < 0);
-  });
-
-  assert.ok(uav.scene.position[0] < -8);
-  assert.ok(uav.scene.position[1] > 10);
 });
 
 test("updateDeviceScenePathInState rewrites the device position, focus target, and path from recorded points", async () => {
