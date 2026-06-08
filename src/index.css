@@ -59,3 +59,42 @@ body {
   border-color: transparent !important;
   box-shadow: none !important;
 }
+
+.building-label-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.building-label {
+  position: relative;
+  width: 138px;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+
+.building-label__frame {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 0 10px rgb(32 181 255 / 30%));
+}
+
+.building-label__text {
+  position: absolute;
+  inset: 0 18px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f4fbff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-shadow:
+    0 0 10px rgb(170 231 255 / 45%),
+    0 0 20px rgb(25 179 255 / 25%);
+  white-space: nowrap;
+}
