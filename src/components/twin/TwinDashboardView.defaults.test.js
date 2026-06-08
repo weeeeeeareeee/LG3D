@@ -26,3 +26,8 @@ test("TwinDashboardView does not draw a BoxHelper outline for selected devices",
   assert.doesNotMatch(twinDashboardViewSource, /new THREE\.BoxHelper\(/);
   assert.doesNotMatch(twinDashboardViewSource, /helper\.visible = deviceId === selectedDeviceId\.value/);
 });
+
+test("TwinDashboardView renders route tubes only for the selected device", () => {
+  assert.match(twinDashboardViewSource, /createDevicePathTube/);
+  assert.match(twinDashboardViewSource, /selectedDeviceId\.value !== deviceId/);
+});

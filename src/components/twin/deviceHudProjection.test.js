@@ -29,3 +29,23 @@ test("resolveDeviceScreenFrame projects the model bounds into a screen-space fra
     },
   );
 });
+
+test("resolveDeviceScreenFrame keeps a larger focus frame when the projected model grows", () => {
+  const bounds = new THREE.Box3(
+    new THREE.Vector3(-2, 0, -2),
+    new THREE.Vector3(2, 3, 2),
+  );
+  const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 100);
+  camera.position.set(0, 0, 10);
+  camera.lookAt(0, 0, 0);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+
+  const frame = resolveDeviceScreenFrame(bounds, camera, {
+    width: 1000,
+    height: 800,
+  });
+
+  assert.ok(frame.focusFrame.w >= 72);
+  assert.ok(frame.focusFrame.h >= 48);
+});

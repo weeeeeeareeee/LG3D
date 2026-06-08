@@ -33,3 +33,14 @@ test("resolveDeviceCameraFocusTarget keeps following the moved device", () => {
     [8, 3, 16],
   );
 });
+
+test("resolveDeviceCameraFocusTarget follows the current animated device position", () => {
+  assert.deepEqual(
+    resolveDeviceCameraFocusTarget({
+      position: [2, 0, 8],
+      currentPosition: [6, 0, 14],
+      focusTarget: [4, 3, 10],
+    }),
+    [8, 3, 16],
+  );
+});

@@ -92,3 +92,21 @@ test("resolveRobotCardStyle uses the projected focus frame size when the device 
     },
   );
 });
+
+test("resolveRobotCardFocusFrame uses projected focus dimensions when provided", () => {
+  const focusFrame = resolveRobotCardFocusFrame({
+    focus: {
+      x: 0,
+      y: 32,
+      w: 82,
+      h: 48,
+      connector: 116,
+    },
+  }, {
+    w: 132,
+    h: 92,
+  });
+
+  assert.equal(focusFrame.w, 132);
+  assert.equal(focusFrame.h, 92);
+});

@@ -43,6 +43,11 @@ import { resolveDeviceCameraFocusTarget } from "./deviceCameraFocus.js";
 import { resolveDeviceHudAnchorWorld } from "./deviceHudAnchor.js";
 import { resolveDeviceScreenFrame } from "./deviceHudProjection.js";
 import { normalizeDeviceModelOrigin } from "./deviceModelPlacement.js";
+import {
+  advanceDevicePathProgress,
+  createDevicePathMotion,
+} from "./devicePathMotion.js";
+import { createDevicePathTube } from "./devicePathTube.js";
 import { buildDeviceSceneEntries } from "./deviceSceneLayout.js";
 
 defineEmits(["logout"]);
@@ -136,6 +141,7 @@ const bloomLayer = new THREE.Layers();
 let outsideModelsFinished = 0;
 let outsideEdgeShadow = null;
 let deviceSceneSyncToken = 0;
+const deviceAnimationClock = new THREE.Clock();
 const deviceFocusTarget = {
   target: new THREE.Vector3(),
   active: false,
@@ -354,10 +360,38 @@ const selectedDeviceSceneEntry = computed(() => (
 ));
 
 function clearDeviceSceneInstances() {
-  deviceSceneInstances.forEach(({ model }) => {
+  deviceSceneInstances.forEach((instance) => {
+    clearDeviceRoute(instance);
+    const { model } = instance;
     deviceSceneGroup.remove(model);
   });
   deviceSceneInstances.clear();
+}
+
+function clearDeviceRoute(instance) {
+  if (!instance?.routeMesh) return;
+
+  deviceSceneGroup.remove(instance.routeMesh);
+  instance.routeMesh.geometry?.dispose();
+  instance.routeMesh.material?.dispose?.();
+  instance.routeMesh = null;
+}
+
+function syncSelectedDeviceRoute() {
+  deviceSceneInstances.forEach((instance, deviceId) => {
+    if (selectedDeviceId.value !== deviceId || !instance.pathMotion) {
+      clearDeviceRoute(instance);
+      return;
+    }
+
+    if (!instance.routeMesh) {
+      instance.routeMesh = createDevicePathTube(instance.pathMotion.curve, {
+        tubeRadius: instance.pathMotion.tubeRadius,
+        closed: instance.pathMotion.closed,
+      });
+      deviceSceneGroup.add(instance.routeMesh);
+    }
+  });
 }
 
 function syncDeviceSceneInstances(entries) {
@@ -386,11 +420,23 @@ function syncDeviceSceneInstances(entries) {
       const bounds = new THREE.Box3().setFromObject(model);
       const anchorWorld = resolveDeviceHudAnchorWorld(bounds);
       const hudAnchorLocal = model.worldToLocal(anchorWorld.clone());
+      const pathMotion = entry.path ? createDevicePathMotion(entry.path) : null;
+      const initialSample = pathMotion?.sample(0) ?? null;
+
+      if (initialSample) {
+        model.position.copy(initialSample.position);
+        model.lookAt(initialSample.position.clone().add(initialSample.tangent));
+      }
 
       deviceSceneInstances.set(entry.deviceId, {
         model,
         hudAnchorLocal,
+        pathMotion,
+        progress: 0,
+        routeMesh: null,
       });
+
+      syncSelectedDeviceRoute();
     });
   });
 }
@@ -839,8 +885,31 @@ function loadWall(url, position = [0, 0, 0], scale = 1) {
 
 function animate() {
   animationFrame = requestAnimationFrame(animate);
+  const deltaSeconds = Math.min(deviceAnimationClock.getDelta(), 0.05);
+
   if (wallUniforms) {
-    wallUniforms.uTime.value += 0.016;
+    wallUniforms.uTime.value += deltaSeconds;
+  }
+
+  deviceSceneInstances.forEach((instance) => {
+    if (!instance.pathMotion) {
+      return;
+    }
+
+    instance.progress = advanceDevicePathProgress(
+      instance.progress,
+      instance.pathMotion.resolveDeltaProgress(deltaSeconds),
+      instance.pathMotion.closed,
+    );
+
+    const sample = instance.pathMotion.sample(instance.progress);
+    instance.model.position.copy(sample.position);
+    instance.model.lookAt(sample.position.clone().add(sample.tangent));
+  });
+
+  if (selectedDeviceId.value === null) {
+    deviceFocusTarget.active = false;
+    deviceFocusTarget.trackingDeviceId = null;
   }
 
   if (deviceFocusTarget.active && camera && controls && deviceFocusTarget.trackingDeviceId) {
@@ -970,6 +1039,10 @@ watch(hoverShellOffsetRatio, () => {
 
 watch([hoverBloomStrength, hoverBloomRadius, hoverBloomThreshold], () => {
   updateHoverBloomPass();
+});
+
+watch(selectedDeviceId, () => {
+  syncSelectedDeviceRoute();
 });
 
 watch(deviceSceneEntries, (entries) => {
