@@ -10,6 +10,16 @@ html, body, #root {
   overflow: hidden;
 }
 
+body {
+  color: #fff;
+  background: #020812;
+  font-family:
+    "PingFang SC",
+    "Microsoft YaHei",
+    Arial,
+    sans-serif;
+}
+
 .hud-icon-popper.el-popper {
   border: 1px solid rgb(94 188 255 / 42%);
   color: #eaf8ff;
