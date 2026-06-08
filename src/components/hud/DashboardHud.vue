@@ -12,11 +12,11 @@ import TopTitle from "./TopTitle.vue";
 
 <template>
   <div class="dashboard-hud">
-    <div class="dashboard-hud__glass dashboard-hud__glass--top">
+    <div class="dashboard-hud__top">
       <TopTitle />
     </div>
 
-    <div class="dashboard-hud__glass dashboard-hud__glass--left">
+    <div class="dashboard-hud__side dashboard-hud__side--left">
       <aside class="dashboard-hud__left">
         <DeviceOverview />
         <TaskOverview />
@@ -29,7 +29,7 @@ import TopTitle from "./TopTitle.vue";
       <RobotInfoCard />
     </main>
 
-    <div class="dashboard-hud__glass dashboard-hud__glass--right">
+    <div class="dashboard-hud__side dashboard-hud__side--right">
       <aside class="dashboard-hud__right">
         <SceneSelector />
         <TaskList />
@@ -41,6 +41,9 @@ import TopTitle from "./TopTitle.vue";
 
 <style scoped>
 .dashboard-hud {
+  --hud-top-height: 73px;
+  --hud-side-width: max(330px, min(21vw, 390px));
+  --hud-side-top: var(--hud-top-height);
   position: absolute;
   inset: 0;
   z-index: 20;
@@ -61,38 +64,38 @@ import TopTitle from "./TopTitle.vue";
   pointer-events: auto;
 }
 
-.dashboard-hud__glass {
+.dashboard-hud__top,
+.dashboard-hud__side {
   position: absolute;
   box-sizing: border-box;
-  overflow: hidden;
-  background: rgb(0 0 0 / 50%);
-  backdrop-filter: blur(100px);
-  -webkit-backdrop-filter: blur(100px);
-  isolation: isolate;
+  overflow: visible;
   pointer-events: none;
+  filter: drop-shadow(0 0 200px rgb(0 0 0 / 50%));
 }
 
-.dashboard-hud__glass--top {
+.dashboard-hud__top {
   top: 0;
   left: 0;
   right: 0;
-  height: 73px;
+  height: var(--hud-top-height);
+  isolation: isolate;
+  z-index: 2;
 }
 
-.dashboard-hud__glass--left,
-.dashboard-hud__glass--right {
-  top: 73px;
+.dashboard-hud__side {
+  top: var(--hud-side-top);
   bottom: 0;
-  width: min(21vw, 390px);
-  min-width: 330px;
+  width: var(--hud-side-width);
   padding: 0 10px 0 10px;
+  isolation: isolate;
+  z-index: 2;
 }
 
-.dashboard-hud__glass--left {
+.dashboard-hud__side--left {
   left: 0;
 }
 
-.dashboard-hud__glass--right {
+.dashboard-hud__side--right {
   right: 0;
 }
 
@@ -114,7 +117,7 @@ import TopTitle from "./TopTitle.vue";
 
 .dashboard-hud__center {
   position: absolute;
-  inset: 73px min(22vw, 410px) 0 min(22vw, 410px);
+  inset: var(--hud-top-height) min(22vw, 410px) 0 min(22vw, 410px);
   overflow: hidden;
   pointer-events: none;
   isolation: isolate;
@@ -126,10 +129,13 @@ import TopTitle from "./TopTitle.vue";
 }
 
 @media (max-width: 1180px) {
-  .dashboard-hud__glass--left,
-  .dashboard-hud__glass--right {
+  .dashboard-hud {
+    --hud-side-width: 300px;
+  }
+
+  .dashboard-hud__side--left,
+  .dashboard-hud__side--right {
     width: 300px;
-    min-width: 300px;
   }
 
   .dashboard-hud__center {

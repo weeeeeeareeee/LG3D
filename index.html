@@ -5,8 +5,99 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>vue-three-app</title>
+    <style>
+      body.initial-loader-pending {
+        margin: 0;
+        background: #0a0a0f;
+      }
+
+      .initial-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0;
+        background:
+          radial-gradient(circle at 50% 18%, rgb(41 124 255 / 14%), transparent 26%),
+          radial-gradient(circle at 50% 62%, rgb(58 93 255 / 12%), transparent 24%),
+          #0a0a0f;
+        opacity: 1;
+        transition: opacity 0.72s ease;
+      }
+
+      .initial-loader.is-leaving {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .initial-loader.is-hidden {
+        display: none;
+      }
+
+      .initial-loader__orb {
+        width: min(300px, 62vw);
+        margin-bottom: 28px;
+      }
+
+      .initial-loader__orb canvas,
+      .initial-loader__bar canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      .initial-loader__label {
+        margin-bottom: 18px;
+        color: #43a4fe;
+        font-family: Arial, sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.28em;
+      }
+
+      .initial-loader__bar {
+        width: min(400px, 74vw);
+      }
+
+      .initial-loader__percent {
+        margin-top: 12px;
+        color: rgb(179 192 217 / 62%);
+        font-family: Arial, sans-serif;
+        font-size: 12px;
+        line-height: 1;
+      }
+
+      @media (max-width: 720px) {
+        .initial-loader__orb {
+          width: min(260px, 68vw);
+          margin-bottom: 24px;
+        }
+
+        .initial-loader__label {
+          font-size: 16px;
+          letter-spacing: 0.22em;
+        }
+
+        .initial-loader__bar {
+          width: min(320px, 76vw);
+        }
+      }
+    </style>
   </head>
-  <body>
+  <body class="initial-loader-pending">
+    <div id="initial-loader" class="initial-loader" aria-live="polite">
+      <div class="initial-loader__orb">
+        <canvas id="initial-loader-orb" width="300" height="300"></canvas>
+      </div>
+      <div class="initial-loader__label">LOADING</div>
+      <div class="initial-loader__bar">
+        <canvas id="initial-loader-progress" width="400" height="6"></canvas>
+      </div>
+      <div id="initial-loader-percent" class="initial-loader__percent">0%</div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
