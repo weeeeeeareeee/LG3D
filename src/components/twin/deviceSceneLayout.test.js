@@ -28,6 +28,16 @@ const devices = [
       scale: 0.6,
       focusTarget: [24, 2.4, -12],
       cameraOffset: [10, 7, 9],
+      path: {
+        points: [
+          [24, 0, -12],
+          [18, 0, -4],
+          [12, 0, 6],
+        ],
+        closed: false,
+        speed: 1.25,
+        tubeRadius: 0.18,
+      },
     },
   },
   {
@@ -88,4 +98,23 @@ test("buildDeviceSceneEntries preserves focus metadata for camera moves", () => 
 
   assert.deepEqual(uav?.focusTarget, [6, 7, 20]);
   assert.deepEqual(uav?.cameraOffset, [16, 8, 10]);
+});
+
+test("buildDeviceSceneEntries preserves path metadata for scene layout", () => {
+  const entries = buildDeviceSceneEntries(devices);
+  const robot = entries.find((entry) => entry.deviceId === "device-2");
+
+  assert.deepEqual(robot?.path, {
+    points: [
+      [24, 0, -12],
+      [18, 0, -4],
+      [12, 0, 6],
+    ],
+    closed: false,
+    speed: 1.25,
+    tubeRadius: 0.18,
+  });
+  assert.notStrictEqual(robot?.path, devices[1].scene.path);
+  assert.notStrictEqual(robot?.path?.points, devices[1].scene.path.points);
+  assert.notStrictEqual(robot?.path?.points[0], devices[1].scene.path.points[0]);
 });
