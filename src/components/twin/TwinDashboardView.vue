@@ -11,7 +11,20 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
+import {
+  CSS2DObject,
+  CSS2DRenderer,
+} from "three/addons/renderers/CSS2DRenderer.js";
 import DashboardHud from "../hud/DashboardHud.vue";
+import {
+  BUILDING_HIGHLIGHT,
+  resolveBuildingHighlight,
+} from "./buildingHighlightState.js";
+import {
+  createGlowDimensions,
+  getLabelAnchorPosition,
+  resolveInteractiveBuildingRoot,
+} from "./buildingSceneUtils.js";
 
 defineEmits(["logout"]);
 
@@ -30,20 +43,34 @@ const cameraFov = ref(45);
 const cameraNear = ref(0.1);
 const cameraFar = ref(1000);
 const enableWall = false;
-const outsideModelUrls = [
+const OUTSIDE_BASE_MODEL_URLS = [
   "/glb/outside/dimian.glb",
   "/glb/outside/factory.glb",
   "/glb/outside/waiwei.glb",
   "/glb/outside/langezi.glb",
-  "/glb/outside/building-a.glb",
-  "/glb/outside/building-b.glb",
-  "/glb/outside/building-c.glb",
-  "/glb/outside/building-d.glb",
-  "/glb/outside/building-e.glb",
-  "/glb/outside/building-f.glb",
-  "/glb/outside/building-g.glb",
-  "/glb/outside/building-h.glb",
 ];
+const BUILDING_DEFS = [
+  { id: "building-a", url: "/glb/outside/building-a.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-b", url: "/glb/outside/building-b.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-c", url: "/glb/outside/building-c.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-d", url: "/glb/outside/building-d.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-e", url: "/glb/outside/building-e.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-f", url: "/glb/outside/building-f.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-g", url: "/glb/outside/building-g.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-h", url: "/glb/outside/building-h.glb", label: "展览馆", labelOffset: 6.5 },
+];
+const HOVER_GLOW_STYLE = Object.freeze({
+  shellOpacity: 0.12,
+  baseOpacity: 0.18,
+  scale: 1.03,
+});
+const SELECTED_GLOW_STYLE = Object.freeze({
+  shellOpacity: 0.2,
+  baseOpacity: 0.28,
+  scale: 1.08,
+});
+const hoveredBuildingId = ref(null);
+const selectedBuildingId = ref(null);
 
 const defaultCameraPos = ref(readStoredVector("cameraPos", [-60, 70, 210]));
 const defaultCameraTarget = ref(readStoredVector("cameraTarget", [0, 0, 0]));
@@ -56,6 +83,7 @@ const scanWidthLabel = computed(() => scanWidth.value.toFixed(2));
 const scanIntervalLabel = computed(() => scanInterval.value.toFixed(1));
 
 let renderer;
+let labelRenderer;
 let scene;
 let camera;
 let controls;
@@ -63,6 +91,9 @@ let animationFrame = 0;
 let wallUniforms = null;
 const loader = new GLTFLoader();
 const outsideSceneGroup = new THREE.Group();
+const interactiveBuildings = new Map();
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
 let outsideModelsFinished = 0;
 let outsideEdgeShadow = null;
 
@@ -115,7 +146,9 @@ function initScene() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = exposure.value;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.domElement.style.display = "block";
   sceneRoot.value.appendChild(renderer.domElement);
+  initLabelRenderer();
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(...defaultCameraTarget.value);
@@ -130,7 +163,17 @@ function initScene() {
   }
 
   window.addEventListener("resize", resizeScene);
+  renderer.domElement.addEventListener("pointermove", handlePointerMove);
+  renderer.domElement.addEventListener("pointerleave", handlePointerLeave);
+  renderer.domElement.addEventListener("click", handleSceneClick);
   animate();
+}
+
+function initLabelRenderer() {
+  labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(sceneRoot.value.clientWidth, sceneRoot.value.clientHeight);
+  labelRenderer.domElement.className = "building-label-layer";
+  sceneRoot.value.appendChild(labelRenderer.domElement);
 }
 
 function addLights() {
@@ -178,14 +221,223 @@ function loadModel(
 
 function loadOutsideModels() {
   outsideModelsFinished = 0;
-  outsideModelUrls.forEach((url) => {
+  const totalOutsideModels = OUTSIDE_BASE_MODEL_URLS.length + BUILDING_DEFS.length;
+
+  OUTSIDE_BASE_MODEL_URLS.forEach((url) => {
     loadModel(url, [0, 0, 0], 1, outsideSceneGroup, () => {
-      outsideModelsFinished += 1;
-      if (outsideModelsFinished === outsideModelUrls.length) {
-        addOutsideEdgeShadow();
-      }
+      markOutsideModelFinished(totalOutsideModels);
     });
   });
+
+  BUILDING_DEFS.forEach((definition) => {
+    loadModel(definition.url, [0, 0, 0], 1, outsideSceneGroup, (error, model) => {
+      if (!error && model) {
+        registerInteractiveBuilding(definition, model);
+      }
+
+      markOutsideModelFinished(totalOutsideModels);
+    });
+  });
+}
+
+function markOutsideModelFinished(totalOutsideModels) {
+  outsideModelsFinished += 1;
+
+  if (outsideModelsFinished === totalOutsideModels) {
+    addOutsideEdgeShadow();
+  }
+}
+
+function createBuildingLabel(definition, model, bounds) {
+  const element = document.createElement("div");
+  element.className = "building-label";
+  element.textContent = definition.label;
+
+  const labelObject = new CSS2DObject(element);
+  const anchorWorld = getLabelAnchorPosition(bounds, definition.labelOffset);
+  const anchorLocal = model.worldToLocal(anchorWorld.clone());
+  labelObject.position.copy(anchorLocal);
+  labelObject.center.set(0.5, 1);
+  return labelObject;
+}
+
+function createBuildingGlow(bounds) {
+  const { size, center } = createGlowDimensions(bounds, 1.06);
+  const glowGroup = new THREE.Group();
+  const width = Math.max(size.x, 1);
+  const height = Math.max(size.y, 1);
+  const depth = Math.max(size.z, 1);
+  const baseRadius = Math.max(width, depth) * 0.85;
+
+  const shellMaterial = new THREE.MeshBasicMaterial({
+    color: new THREE.Color("#36c5ff"),
+    transparent: true,
+    opacity: 0,
+    side: THREE.BackSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const shellMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, depth),
+    shellMaterial,
+  );
+
+  const baseMaterial = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color("#16b3ff") },
+      uOpacity: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 centeredUv = vUv - 0.5;
+        float dist = length(centeredUv * vec2(1.0, 0.75));
+        float glow = smoothstep(0.7, 0.0, dist);
+        float alpha = glow * uOpacity;
+
+        if (alpha <= 0.001) {
+          discard;
+        }
+
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+
+  const baseMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(baseRadius * 2, baseRadius * 2),
+    baseMaterial,
+  );
+  baseMesh.rotation.x = -Math.PI / 2;
+  baseMesh.position.y = -(height * 0.5) + 0.24;
+  baseMesh.renderOrder = 5;
+
+  glowGroup.add(shellMesh);
+  glowGroup.add(baseMesh);
+  glowGroup.position.copy(center);
+  glowGroup.visible = false;
+  glowGroup.renderOrder = 5;
+  glowGroup.userData.highlightState = BUILDING_HIGHLIGHT.IDLE;
+  glowGroup.userData.shellMaterial = shellMaterial;
+  glowGroup.userData.baseMaterial = baseMaterial;
+  return glowGroup;
+}
+
+function registerInteractiveBuilding(definition, model) {
+  model.userData.buildingId = definition.id;
+  model.updateWorldMatrix(true, true);
+
+  const bounds = new THREE.Box3().setFromObject(model);
+  if (bounds.isEmpty()) return;
+
+  const labelObject = createBuildingLabel(definition, model, bounds);
+  const glowMesh = createBuildingGlow(bounds);
+
+  interactiveBuildings.set(definition.id, {
+    ...definition,
+    group: model,
+    bounds,
+    labelObject,
+    glowMesh,
+  });
+
+  model.add(labelObject);
+  scene.add(glowMesh);
+  applyBuildingHighlightState();
+}
+
+function applyGlowStyle(building, state) {
+  const { glowMesh } = building;
+  const shellMaterial = glowMesh.userData.shellMaterial;
+  const baseMaterial = glowMesh.userData.baseMaterial;
+
+  glowMesh.userData.highlightState = state;
+
+  if (state === BUILDING_HIGHLIGHT.IDLE) {
+    glowMesh.visible = false;
+    glowMesh.scale.setScalar(1);
+    shellMaterial.opacity = 0;
+    baseMaterial.uniforms.uOpacity.value = 0;
+    return;
+  }
+
+  const style = state === BUILDING_HIGHLIGHT.SELECTED
+    ? SELECTED_GLOW_STYLE
+    : HOVER_GLOW_STYLE;
+
+  glowMesh.visible = true;
+  glowMesh.scale.setScalar(style.scale);
+  shellMaterial.opacity = style.shellOpacity;
+  baseMaterial.uniforms.uOpacity.value = style.baseOpacity;
+}
+
+function applyBuildingHighlightState() {
+  interactiveBuildings.forEach((building, buildingId) => {
+    const state = resolveBuildingHighlight({
+      buildingId,
+      hoveredBuildingId: hoveredBuildingId.value,
+      selectedBuildingId: selectedBuildingId.value,
+    });
+
+    applyGlowStyle(building, state);
+  });
+}
+
+function updatePointerFromEvent(event) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function findBuildingIdFromEvent(event) {
+  updatePointerFromEvent(event);
+  raycaster.setFromCamera(pointer, camera);
+
+  const intersections = raycaster.intersectObjects(outsideSceneGroup.children, true);
+  const hitRoot = intersections.length
+    ? resolveInteractiveBuildingRoot(intersections[0].object)
+    : null;
+
+  return hitRoot?.userData?.buildingId ?? null;
+}
+
+function handlePointerMove(event) {
+  const buildingId = findBuildingIdFromEvent(event);
+  if (hoveredBuildingId.value === buildingId) return;
+
+  hoveredBuildingId.value = buildingId;
+  applyBuildingHighlightState();
+}
+
+function handlePointerLeave() {
+  if (hoveredBuildingId.value === null) return;
+
+  hoveredBuildingId.value = null;
+  applyBuildingHighlightState();
+}
+
+function handleSceneClick(event) {
+  const buildingId = findBuildingIdFromEvent(event);
+  if (selectedBuildingId.value === buildingId) return;
+
+  selectedBuildingId.value = buildingId;
+  applyBuildingHighlightState();
 }
 
 function addOutsideEdgeShadow() {
@@ -345,8 +597,20 @@ function animate() {
   if (wallUniforms) {
     wallUniforms.uTime.value += 0.016;
   }
+
+  const pulse = 0.85 + Math.sin(performance.now() * 0.006) * 0.15;
+  interactiveBuildings.forEach((building) => {
+    if (building.glowMesh.userData.highlightState !== BUILDING_HIGHLIGHT.SELECTED) return;
+
+    building.glowMesh.userData.shellMaterial.opacity =
+      SELECTED_GLOW_STYLE.shellOpacity * pulse;
+    building.glowMesh.userData.baseMaterial.uniforms.uOpacity.value =
+      SELECTED_GLOW_STYLE.baseOpacity * pulse;
+  });
+
   controls?.update();
   renderer.render(scene, camera);
+  labelRenderer?.render(scene, camera);
 }
 
 function resizeScene() {
@@ -355,12 +619,19 @@ function resizeScene() {
   camera.aspect = clientWidth / clientHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(clientWidth, clientHeight);
+  labelRenderer?.setSize(clientWidth, clientHeight);
 }
 
 function disposeScene() {
   cancelAnimationFrame(animationFrame);
   window.removeEventListener("resize", resizeScene);
+  renderer?.domElement?.removeEventListener("pointermove", handlePointerMove);
+  renderer?.domElement?.removeEventListener("pointerleave", handlePointerLeave);
+  renderer?.domElement?.removeEventListener("click", handleSceneClick);
   controls?.dispose();
+  interactiveBuildings.clear();
+  hoveredBuildingId.value = null;
+  selectedBuildingId.value = null;
   scene?.traverse((object) => {
     if (!object.isMesh) return;
     object.geometry?.dispose();
@@ -370,6 +641,7 @@ function disposeScene() {
       object.material?.dispose();
     }
   });
+  labelRenderer?.domElement?.remove();
   renderer?.dispose();
   renderer?.domElement?.remove();
 }
@@ -619,6 +891,7 @@ onBeforeUnmount(disposeScene);
 }
 
 .scene-root {
+  position: relative;
   width: 100%;
   height: 100%;
 }
