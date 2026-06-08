@@ -22,7 +22,9 @@ import {
 import DashboardHud from "../hud/DashboardHud.vue";
 import {
   onlineDevices,
+  selectedDevice,
   selectedDeviceId,
+  saveSelectedDeviceScenePath,
   setSelectedDeviceFocusFrame,
   setSelectedDeviceScreenPosition,
 } from "../hud/hudState.js";
@@ -47,14 +49,22 @@ import {
   advanceDevicePathProgress,
   createDevicePathMotion,
 } from "./devicePathMotion.js";
+import {
+  appendRecordedPathPoint,
+  clearRecordedPathPoints,
+  finalizeRecordedPath,
+  resolveRecordedPathPreviewPoints,
+  undoRecordedPathPoint,
+} from "./devicePathRecording.js";
 import { createDevicePathTube } from "./devicePathTube.js";
 import { buildDeviceSceneEntries } from "./deviceSceneLayout.js";
 
 defineEmits(["logout"]);
 
 const sceneRoot = ref(null);
-const showBusinessPanels = ref(false);
-const showModelControls = ref(true);
+const showBusinessPanels = ref(true);
+const showModelControls = ref(false);
+const showRouteRecorderPanel = ref(false);
 const exposure = ref(1.0);
 
 const wallColor = ref("#43a4fe");
@@ -103,6 +113,10 @@ const hoveredBuildingId = ref(null);
 
 const defaultCameraPos = ref(readStoredVector("cameraPos", [-60, 70, 210]));
 const defaultCameraTarget = ref(readStoredVector("cameraTarget", [0, 0, 0]));
+const isRecordingPath = ref(false);
+const recordedPathPoints = ref([]);
+const isRecordedPathClosed = ref(false);
+const routeRecordMessage = ref("开启后点击场景地面打点");
 
 const cameraNearLabel = computed(() => cameraNear.value.toFixed(1));
 const exposureLabel = computed(() => exposure.value.toFixed(2));
@@ -147,6 +161,7 @@ const deviceFocusTarget = {
   active: false,
   trackingDeviceId: null,
 };
+const pathRecordingPointerOptions = { capture: true };
 
 bloomLayer.set(HOVER_BLOOM_LAYER);
 
@@ -183,6 +198,20 @@ function saveCameraView() {
   localStorage.setItem("cameraTarget", JSON.stringify(target));
 }
 
+function handlePanelShortcut(event) {
+  const panelShortcuts = {
+    F1: showBusinessPanels,
+    F2: showModelControls,
+    F3: showRouteRecorderPanel,
+  };
+  const targetPanel = panelShortcuts[event.key];
+
+  if (!targetPanel) return;
+
+  event.preventDefault();
+  targetPanel.value = !targetPanel.value;
+}
+
 function initScene() {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(
@@ -210,6 +239,7 @@ function initScene() {
 
   scene.add(outsideSceneGroup);
   scene.add(deviceSceneGroup);
+  addPathRecordingGround();
   addLights();
   loadEnvironment();
   loadOutsideModels();
@@ -219,6 +249,8 @@ function initScene() {
   }
 
   window.addEventListener("resize", resizeScene);
+  window.addEventListener("keydown", handlePanelShortcut);
+  renderer.domElement.addEventListener("pointerdown", handleScenePointerDown, pathRecordingPointerOptions);
   renderer.domElement.addEventListener("pointermove", handlePointerMove);
   renderer.domElement.addEventListener("pointerleave", handlePointerLeave);
   animate();
@@ -228,6 +260,7 @@ function initLabelRenderer() {
   labelRenderer = new CSS2DRenderer();
   labelRenderer.setSize(sceneRoot.value.clientWidth, sceneRoot.value.clientHeight);
   labelRenderer.domElement.className = "building-label-layer";
+  labelRenderer.domElement.style.pointerEvents = "none";
   sceneRoot.value.appendChild(labelRenderer.domElement);
 }
 
@@ -358,6 +391,12 @@ const deviceSceneEntries = computed(() => buildDeviceSceneEntries(onlineDevices.
 const selectedDeviceSceneEntry = computed(() => (
   deviceSceneEntries.value.find((entry) => entry.deviceId === selectedDeviceId.value) ?? null
 ));
+const canConfirmRecordedPath = computed(() => recordedPathPoints.value.length >= 2);
+
+let pathRecordingGround = null;
+let pathRecordingPreview = null;
+let pathRecordingPointMarkers = null;
+const pathRecordingPickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
 function clearDeviceSceneInstances() {
   deviceSceneInstances.forEach((instance) => {
@@ -372,8 +411,14 @@ function clearDeviceRoute(instance) {
   if (!instance?.routeMesh) return;
 
   deviceSceneGroup.remove(instance.routeMesh);
-  instance.routeMesh.geometry?.dispose();
-  instance.routeMesh.material?.dispose?.();
+  instance.routeMesh.traverse((object) => {
+    object.geometry?.dispose?.();
+    if (Array.isArray(object.material)) {
+      object.material.forEach((material) => material?.dispose?.());
+    } else {
+      object.material?.dispose?.();
+    }
+  });
   instance.routeMesh = null;
 }
 
@@ -392,6 +437,186 @@ function syncSelectedDeviceRoute() {
       deviceSceneGroup.add(instance.routeMesh);
     }
   });
+}
+
+function addPathRecordingGround() {
+  pathRecordingGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(260, 180),
+    new THREE.MeshBasicMaterial({
+      visible: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  pathRecordingGround.name = "path-recording-ground";
+  pathRecordingGround.rotation.x = -Math.PI / 2;
+  pathRecordingGround.position.set(0, 0, 0);
+  pathRecordingGround.userData.isPathRecordingGround = true;
+  scene.add(pathRecordingGround);
+}
+
+function disposeObject3D(object) {
+  object?.traverse((child) => {
+    child.geometry?.dispose?.();
+    if (Array.isArray(child.material)) {
+      child.material.forEach((material) => material?.dispose?.());
+    } else {
+      child.material?.dispose?.();
+    }
+  });
+}
+
+function clearPathRecordingPreview() {
+  if (pathRecordingPreview) {
+    scene.remove(pathRecordingPreview);
+    disposeObject3D(pathRecordingPreview);
+    pathRecordingPreview = null;
+  }
+
+  if (pathRecordingPointMarkers) {
+    scene.remove(pathRecordingPointMarkers);
+    disposeObject3D(pathRecordingPointMarkers);
+    pathRecordingPointMarkers = null;
+  }
+}
+
+function updatePathRecordingPreview() {
+  if (!scene) return;
+
+  clearPathRecordingPreview();
+
+  const points = recordedPathPoints.value;
+  if (!points.length) return;
+
+  const previewGroup = new THREE.Group();
+  previewGroup.name = "path-recording-preview";
+
+  points.forEach((point) => {
+    const marker = new THREE.Mesh(
+      new THREE.SphereGeometry(0.34, 16, 10),
+      new THREE.MeshBasicMaterial({
+        color: 0x1f9cff,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        depthTest: false,
+      }),
+    );
+    marker.position.set(...point);
+    marker.renderOrder = 31;
+    previewGroup.add(marker);
+  });
+
+  pathRecordingPointMarkers = previewGroup;
+  scene.add(pathRecordingPointMarkers);
+
+  const previewPoints = resolveRecordedPathPreviewPoints(points, {
+    closed: isRecordedPathClosed.value,
+  });
+  if (previewPoints.length < 2) return;
+
+  const geometry = new THREE.BufferGeometry().setFromPoints(previewPoints);
+  const material = new THREE.LineBasicMaterial({
+    color: 0x1597ff,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    depthTest: false,
+  });
+
+  pathRecordingPreview = new THREE.Line(geometry, material);
+  pathRecordingPreview.name = "path-recording-preview-line";
+  pathRecordingPreview.renderOrder = 30;
+  scene.add(pathRecordingPreview);
+}
+
+function setPathRecordingEnabled(enabled) {
+  isRecordingPath.value = enabled;
+  if (enabled) {
+    pauseDeviceLookAt();
+  }
+  routeRecordMessage.value = enabled
+    ? "点击场景地面添加路径点"
+    : "开启后点击场景地面打点";
+}
+
+function togglePathRecording() {
+  setPathRecordingEnabled(!isRecordingPath.value);
+}
+
+function undoRecordedPath() {
+  recordedPathPoints.value = undoRecordedPathPoint(recordedPathPoints.value);
+  routeRecordMessage.value = recordedPathPoints.value.length
+    ? `已记录 ${recordedPathPoints.value.length} 个点`
+    : "已撤销到空路径";
+  updatePathRecordingPreview();
+}
+
+function clearRecordedPath() {
+  recordedPathPoints.value = clearRecordedPathPoints();
+  routeRecordMessage.value = isRecordingPath.value
+    ? "已清空，继续点击地面打点"
+    : "开启后点击场景地面打点";
+  clearPathRecordingPreview();
+}
+
+function toggleRecordedPathClosed() {
+  isRecordedPathClosed.value = !isRecordedPathClosed.value;
+  updatePathRecordingPreview();
+}
+
+function createRecordedPathDraft() {
+  return finalizeRecordedPath(
+    recordedPathPoints.value,
+    selectedDevice.value?.scene?.path,
+    { closed: isRecordedPathClosed.value },
+  );
+}
+
+function runRecordedPathPreview() {
+  if (!selectedDevice.value) {
+    routeRecordMessage.value = "请先在设备列表选择一台在线设备";
+    return;
+  }
+
+  if (!canConfirmRecordedPath.value) {
+    routeRecordMessage.value = "至少需要 2 个点才能试运行";
+    return;
+  }
+
+  const instance = deviceSceneInstances.get(selectedDevice.value.id);
+  if (!instance) {
+    routeRecordMessage.value = "当前设备模型尚未加载完成";
+    return;
+  }
+
+  instance.pathMotion = createDevicePathMotion(createRecordedPathDraft());
+  instance.progress = 0;
+  clearDeviceRoute(instance);
+  syncSelectedDeviceRoute();
+  routeRecordMessage.value = isRecordedPathClosed.value
+    ? "正在循环试运行当前路线"
+    : "正在试运行当前路线";
+}
+
+function confirmRecordedPath() {
+  if (!selectedDevice.value) {
+    routeRecordMessage.value = "请先在设备列表选择一台在线设备";
+    return;
+  }
+
+  if (!canConfirmRecordedPath.value) {
+    routeRecordMessage.value = "至少需要 2 个点才能生成路线";
+    return;
+  }
+
+  const nextPath = createRecordedPathDraft();
+  const didSave = saveSelectedDeviceScenePath(nextPath);
+  setPathRecordingEnabled(false);
+  recordedPathPoints.value = clearRecordedPathPoints();
+  clearPathRecordingPreview();
+  routeRecordMessage.value = didSave
+    ? "已保存为当前设备永久线路"
+    : "已生成线路，但本地存储不可用";
 }
 
 function syncDeviceSceneInstances(entries) {
@@ -446,6 +671,13 @@ function focusSelectedDevice(entry) {
 
   deviceFocusTarget.active = true;
   deviceFocusTarget.trackingDeviceId = entry.deviceId;
+}
+
+function pauseDeviceLookAt() {
+  deviceFocusTarget.active = false;
+  deviceFocusTarget.trackingDeviceId = null;
+  setSelectedDeviceScreenPosition(null);
+  setSelectedDeviceFocusFrame(null);
 }
 
 function syncSelectedDeviceHudPosition() {
@@ -705,6 +937,8 @@ function updatePointerFromEvent(event) {
 }
 
 function findBuildingIdFromEvent(event) {
+  if (isRecordingPath.value) return null;
+
   updatePointerFromEvent(event);
   raycaster.setFromCamera(pointer, camera);
 
@@ -714,6 +948,36 @@ function findBuildingIdFromEvent(event) {
     : null;
 
   return hitRoot?.userData?.buildingId ?? null;
+}
+
+function handleScenePointerDown(event) {
+  if (!isRecordingPath.value || !pathRecordingGround || event.button !== 0) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  updatePointerFromEvent(event);
+  raycaster.setFromCamera(pointer, camera);
+
+  const [hit] = raycaster.intersectObject(pathRecordingGround, false);
+  const hitPoint = hit?.point ?? raycaster.ray.intersectPlane(
+    pathRecordingPickPlane,
+    new THREE.Vector3(),
+  );
+
+  if (!hitPoint) {
+    routeRecordMessage.value = "没有拾取到地面，请点场景地面区域";
+    return;
+  }
+
+  recordedPathPoints.value = appendRecordedPathPoint(
+    recordedPathPoints.value,
+    hitPoint,
+    selectedDevice.value?.type ?? "robot",
+  );
+  routeRecordMessage.value = `已记录 ${recordedPathPoints.value.length} 个点`;
+  updatePathRecordingPreview();
 }
 
 function handlePointerMove(event) {
@@ -973,11 +1237,14 @@ function resizeScene() {
 function disposeScene() {
   cancelAnimationFrame(animationFrame);
   window.removeEventListener("resize", resizeScene);
+  window.removeEventListener("keydown", handlePanelShortcut);
+  renderer?.domElement?.removeEventListener("pointerdown", handleScenePointerDown, pathRecordingPointerOptions);
   renderer?.domElement?.removeEventListener("pointermove", handlePointerMove);
   renderer?.domElement?.removeEventListener("pointerleave", handlePointerLeave);
   controls?.dispose();
   interactiveBuildings.clear();
   clearDeviceSceneInstances();
+  clearPathRecordingPreview();
   setSelectedDeviceScreenPosition(null);
   setSelectedDeviceFocusFrame(null);
   hoveredBuildingId.value = null;
@@ -1042,6 +1309,9 @@ watch([hoverBloomStrength, hoverBloomRadius, hoverBloomThreshold], () => {
 });
 
 watch(selectedDeviceId, () => {
+  if (recordedPathPoints.value.length) {
+    clearRecordedPath();
+  }
   syncSelectedDeviceRoute();
 });
 
@@ -1052,10 +1322,11 @@ watch(deviceSceneEntries, (entries) => {
 
 watch(selectedDeviceSceneEntry, (entry) => {
   if (!entry) {
-    deviceFocusTarget.active = false;
-    deviceFocusTarget.trackingDeviceId = null;
-    setSelectedDeviceScreenPosition(null);
-    setSelectedDeviceFocusFrame(null);
+    pauseDeviceLookAt();
+    return;
+  }
+  if (isRecordingPath.value) {
+    pauseDeviceLookAt();
     return;
   }
   focusSelectedDevice(entry);
@@ -1085,24 +1356,65 @@ onBeforeUnmount(disposeScene);
       退出登录
     </button>
 
-    <div class="view-toggle-group">
-      <button
-        class="view-toggle-chip"
-        :class="{ 'is-active': showBusinessPanels }"
-        type="button"
-        @click="showBusinessPanels = !showBusinessPanels"
-      >
-        显示业务看板
-      </button>
-
-      <button
-        class="view-toggle-chip"
-        :class="{ 'is-active': showModelControls }"
-        type="button"
-        @click="showModelControls = !showModelControls"
-      >
-        显示模型参数
-      </button>
+    <div
+      v-show="showRouteRecorderPanel"
+      class="route-recorder-panel"
+    >
+      <div class="route-recorder-panel__header">
+        <span>路线记录</span>
+        <strong>{{ selectedDevice?.name ?? "未选择设备" }}</strong>
+      </div>
+      <p>{{ routeRecordMessage }}</p>
+      <div class="route-recorder-panel__meta">
+        已记录 {{ recordedPathPoints.length }} 个点
+      </div>
+      <label class="route-recorder-panel__switch">
+        <input
+          type="checkbox"
+          :checked="isRecordedPathClosed"
+          @change="toggleRecordedPathClosed"
+        >
+        <span>循环路径</span>
+      </label>
+      <div class="route-recorder-panel__actions">
+        <button
+          class="primary"
+          :class="{ 'is-active': isRecordingPath }"
+          type="button"
+          @click="togglePathRecording"
+        >
+          {{ isRecordingPath ? "结束记录" : "开始记录" }}
+        </button>
+        <button
+          type="button"
+          :disabled="!recordedPathPoints.length"
+          @click="undoRecordedPath"
+        >
+          撤销
+        </button>
+        <button
+          type="button"
+          :disabled="!recordedPathPoints.length"
+          @click="clearRecordedPath"
+        >
+          清空
+        </button>
+        <button
+          type="button"
+          :disabled="!canConfirmRecordedPath || !selectedDevice"
+          @click="runRecordedPathPreview"
+        >
+          试运行
+        </button>
+        <button
+          class="confirm"
+          type="button"
+          :disabled="!canConfirmRecordedPath || !selectedDevice"
+          @click="confirmRecordedPath"
+        >
+          确认保存
+        </button>
+      </div>
     </div>
 
     <div
@@ -1399,35 +1711,109 @@ onBeforeUnmount(disposeScene);
   color: #ffffff;
 }
 
-.view-toggle-group {
+.route-recorder-panel {
   position: absolute;
   top: 20px;
   left: 24px;
   z-index: 30;
-  display: flex;
-  gap: 10px;
+  width: 286px;
+  padding: 14px;
+  border: 1px solid rgb(40 168 255 / 34%);
+  border-radius: 16px;
+  color: #e5f8ff;
+  background:
+    linear-gradient(135deg, rgb(7 26 46 / 88%), rgb(5 14 27 / 78%)),
+    radial-gradient(circle at 20% 0%, rgb(28 158 255 / 24%), transparent 42%);
+  box-shadow:
+    inset 0 0 24px rgb(28 158 255 / 10%),
+    0 18px 42px rgb(0 0 0 / 28%);
+  backdrop-filter: blur(12px);
 }
 
-.view-toggle-chip {
-  min-height: 38px;
-  padding: 0 16px;
-  border: 1px solid rgb(117 191 255 / 32%);
+.route-recorder-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.route-recorder-panel__header strong {
+  overflow: hidden;
+  max-width: 150px;
+  color: #8fe3ff;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-recorder-panel p {
+  margin: 10px 0 8px;
+  color: rgb(229 248 255 / 74%);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.route-recorder-panel__meta {
+  margin-bottom: 10px;
+  color: rgb(143 227 255 / 78%);
+  font-size: 12px;
+}
+
+.route-recorder-panel__switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  margin-bottom: 10px;
+  color: rgb(229 248 255 / 82%);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.route-recorder-panel__switch input {
+  width: 14px;
+  height: 14px;
+  accent-color: #1597ff;
+}
+
+.route-recorder-panel__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.route-recorder-panel button {
+  min-height: 32px;
+  border: 1px solid rgb(117 191 255 / 22%);
   border-radius: 999px;
   color: #dff5ff;
-  background: linear-gradient(180deg, rgb(4 20 39 / 88%), rgb(5 15 30 / 72%));
-  box-shadow:
-    inset 0 0 16px rgb(55 178 255 / 14%),
-    0 0 18px rgb(0 0 0 / 18%);
-  font-size: 13px;
-  letter-spacing: 0.05em;
+  background: rgb(9 30 52 / 76%);
+  font-size: 12px;
   cursor: pointer;
-  backdrop-filter: blur(10px);
 }
 
-.view-toggle-chip.is-active,
-.view-toggle-chip:hover {
-  border-color: rgb(117 214 255 / 60%);
+.route-recorder-panel button:hover:not(:disabled) {
+  border-color: rgb(103 210 255 / 62%);
   color: #ffffff;
+}
+
+.route-recorder-panel button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.route-recorder-panel .primary {
+  background: linear-gradient(135deg, rgb(16 92 152 / 86%), rgb(12 57 99 / 86%));
+}
+
+.route-recorder-panel .primary.is-active,
+.route-recorder-panel .confirm:not(:disabled) {
+  border-color: rgb(65 196 255 / 78%);
+  color: #ffffff;
+  background: linear-gradient(135deg, rgb(20 154 255 / 88%), rgb(16 92 152 / 82%));
+  box-shadow: 0 0 18px rgb(21 151 255 / 22%);
 }
 
 .control-panel {
@@ -1517,10 +1903,9 @@ input[type="range"] {
 }
 
 @media (max-width: 960px) {
-  .view-toggle-group {
+  .route-recorder-panel {
     top: 88px;
     left: 16px;
-    flex-direction: column;
   }
 
   .logout-chip {
@@ -1530,6 +1915,11 @@ input[type="range"] {
 }
 
 @media (max-width: 720px) {
+  .route-recorder-panel {
+    right: 16px;
+    width: auto;
+  }
+
   .logout-chip {
     top: 84px;
     min-height: 34px;
