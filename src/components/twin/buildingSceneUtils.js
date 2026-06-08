@@ -5,82 +5,53 @@ export function getLabelAnchorPosition(bounds, labelOffset = 0) {
   return new THREE.Vector3(center.x, bounds.max.y + labelOffset, center.z);
 }
 
-export function createGlowDimensions(bounds, scale = 1.06) {
-  const size = bounds.getSize(new THREE.Vector3()).multiplyScalar(scale);
-  const center = bounds.getCenter(new THREE.Vector3());
-  return { size, center };
-}
-
-export function createGlowBandLayout(
+export function getHoverShellOffset(
   bounds,
   {
-    spread = 4,
-    groundHeight = 1.5,
-    groundLift = 0.2,
+    ratio = 0.02,
+    minOffset = 0.35,
+    maxOffset = 1.1,
   } = {},
 ) {
-  const width = bounds.max.x - bounds.min.x;
-  const height = bounds.max.y - bounds.min.y;
-  const depth = bounds.max.z - bounds.min.z;
-  const centerX = (bounds.min.x + bounds.max.x) * 0.5;
-  const centerY = (bounds.min.y + bounds.max.y) * 0.5;
-  const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
-  const groundY = bounds.min.y + (groundHeight * 0.5) + groundLift;
+  const size = bounds.getSize(new THREE.Vector3());
+  const maxDimension = Math.max(size.x, size.y, size.z);
+  return THREE.MathUtils.clamp(maxDimension * ratio, minOffset, maxOffset);
+}
 
-  return {
-    verticalBands: [
-      {
-        axis: "z",
-        innerSign: 1,
-        size: new THREE.Vector3(width, height, spread),
-        center: new THREE.Vector3(centerX, centerY, bounds.min.z - (spread * 0.5)),
-      },
-      {
-        axis: "z",
-        innerSign: -1,
-        size: new THREE.Vector3(width, height, spread),
-        center: new THREE.Vector3(centerX, centerY, bounds.max.z + (spread * 0.5)),
-      },
-      {
-        axis: "x",
-        innerSign: 1,
-        size: new THREE.Vector3(spread, height, depth),
-        center: new THREE.Vector3(bounds.min.x - (spread * 0.5), centerY, centerZ),
-      },
-      {
-        axis: "x",
-        innerSign: -1,
-        size: new THREE.Vector3(spread, height, depth),
-        center: new THREE.Vector3(bounds.max.x + (spread * 0.5), centerY, centerZ),
-      },
-    ],
-    groundBands: [
-      {
-        axis: "z",
-        innerSign: 1,
-        size: new THREE.Vector3(width, groundHeight, spread),
-        center: new THREE.Vector3(centerX, groundY, bounds.min.z - (spread * 0.5)),
-      },
-      {
-        axis: "z",
-        innerSign: -1,
-        size: new THREE.Vector3(width, groundHeight, spread),
-        center: new THREE.Vector3(centerX, groundY, bounds.max.z + (spread * 0.5)),
-      },
-      {
-        axis: "x",
-        innerSign: 1,
-        size: new THREE.Vector3(spread, groundHeight, depth),
-        center: new THREE.Vector3(bounds.min.x - (spread * 0.5), groundY, centerZ),
-      },
-      {
-        axis: "x",
-        innerSign: -1,
-        size: new THREE.Vector3(spread, groundHeight, depth),
-        center: new THREE.Vector3(bounds.max.x + (spread * 0.5), groundY, centerZ),
-      },
-    ],
-  };
+export function createHoverShadowLayers() {
+  return [
+    {
+      color: "#0a46ff",
+      opacity: 0.32,
+      offsetScale: 1,
+      feather: 0.68,
+      glowIntensity: 2.1,
+    },
+  ];
+}
+
+export function createExpandedShellGeometry(sourceGeometry, offset) {
+  const geometry = sourceGeometry.clone();
+  const positions = geometry.getAttribute("position");
+  const normals = geometry.getAttribute("normal");
+
+  if (!positions || !normals) {
+    return geometry;
+  }
+
+  for (let index = 0; index < positions.count; index += 1) {
+    positions.setXYZ(
+      index,
+      positions.getX(index) + (normals.getX(index) * offset),
+      positions.getY(index) + (normals.getY(index) * offset),
+      positions.getZ(index) + (normals.getZ(index) * offset),
+    );
+  }
+
+  positions.needsUpdate = true;
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 export function resolveInteractiveBuildingRoot(object) {

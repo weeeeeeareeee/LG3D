@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from "vue";
 import ActivityLog from "./ActivityLog.vue";
 import AlertRecords from "./AlertRecords.vue";
 import DeviceList from "./DeviceList.vue";
@@ -8,6 +9,18 @@ import SceneSelector from "./SceneSelector.vue";
 import TaskList from "./TaskList.vue";
 import TaskOverview from "./TaskOverview.vue";
 import TopTitle from "./TopTitle.vue";
+
+const props = defineProps({
+  showBusinessPanels: {
+    type: Boolean,
+    default: false,
+  },
+});
+
+const centerInsetStyle = computed(() => ({
+  left: props.showBusinessPanels ? "min(22vw, 410px)" : "16px",
+  right: props.showBusinessPanels ? "min(22vw, 410px)" : "16px",
+}));
 </script>
 
 <template>
@@ -16,7 +29,10 @@ import TopTitle from "./TopTitle.vue";
       <TopTitle />
     </div>
 
-    <div class="dashboard-hud__side dashboard-hud__side--left">
+    <div
+      v-show="props.showBusinessPanels"
+      class="dashboard-hud__side dashboard-hud__side--left"
+    >
       <aside class="dashboard-hud__left">
         <DeviceOverview />
         <TaskOverview />
@@ -25,11 +41,17 @@ import TopTitle from "./TopTitle.vue";
       </aside>
     </div>
 
-    <main class="dashboard-hud__center">
+    <main
+      class="dashboard-hud__center"
+      :style="centerInsetStyle"
+    >
       <RobotInfoCard />
     </main>
 
-    <div class="dashboard-hud__side dashboard-hud__side--right">
+    <div
+      v-show="props.showBusinessPanels"
+      class="dashboard-hud__side dashboard-hud__side--right"
+    >
       <aside class="dashboard-hud__right">
         <SceneSelector />
         <TaskList />

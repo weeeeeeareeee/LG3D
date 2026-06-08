@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 
 import {
-  createGlowBandLayout,
-  createGlowDimensions,
+  createExpandedShellGeometry,
+  createHoverShadowLayers,
+  getHoverShellOffset,
   getLabelAnchorPosition,
   resolveInteractiveBuildingRoot,
 } from "./buildingSceneUtils.js";
@@ -20,41 +21,55 @@ test("getLabelAnchorPosition places the label above the bounds center", () => {
   assert.deepEqual(anchor.toArray(), [2, 24, 1]);
 });
 
-test("createGlowDimensions expands the shell beyond the source bounds", () => {
+test("getHoverShellOffset scales with the building size and stays clamped", () => {
   const bounds = new THREE.Box3(
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(30, 18, 12),
   );
 
-  const glow = createGlowDimensions(bounds, 1.08);
-
-  assert.equal(glow.size.x > 30, true);
-  assert.equal(glow.size.y > 18, true);
-  assert.equal(glow.size.z > 12, true);
-  assert.deepEqual(glow.center.toArray(), [15, 9, 6]);
-});
-
-test("createGlowBandLayout keeps the inner glow edge flush with the building bounds", () => {
-  const bounds = new THREE.Box3(
-    new THREE.Vector3(10, 2, 20),
-    new THREE.Vector3(40, 26, 56),
-  );
-
-  const { verticalBands, groundBands } = createGlowBandLayout(bounds, {
-    spread: 5,
-    groundHeight: 1.6,
-    groundLift: 0.2,
+  const offset = getHoverShellOffset(bounds, {
+    ratio: 0.02,
+    minOffset: 0.35,
+    maxOffset: 1.1,
   });
 
-  assert.equal(verticalBands.length, 4);
-  assert.equal(groundBands.length, 4);
+  assert.equal(offset, 0.6);
+});
 
-  const [frontBand, backBand, leftBand, rightBand] = verticalBands;
+test("getHoverShellOffset uses clamp bounds for very small and large buildings", () => {
+  const tinyBounds = new THREE.Box3(
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(2, 3, 1),
+  );
+  const hugeBounds = new THREE.Box3(
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(200, 120, 140),
+  );
 
-  assert.equal(frontBand.center.z + (frontBand.size.z / 2), bounds.min.z);
-  assert.equal(backBand.center.z - (backBand.size.z / 2), bounds.max.z);
-  assert.equal(leftBand.center.x + (leftBand.size.x / 2), bounds.min.x);
-  assert.equal(rightBand.center.x - (rightBand.size.x / 2), bounds.max.x);
+  assert.equal(getHoverShellOffset(tinyBounds), 0.35);
+  assert.equal(getHoverShellOffset(hugeBounds), 1.1);
+});
+
+test("createHoverShadowLayers returns the document-aligned single-shell glow setup", () => {
+  const layers = createHoverShadowLayers();
+
+  assert.equal(layers.length, 1);
+  assert.equal(layers[0].color, "#0a46ff");
+  assert.equal(layers[0].offsetScale, 1);
+  assert.equal(layers[0].opacity < 0.4, true);
+  assert.equal(layers[0].feather < 0.8, true);
+  assert.equal(layers[0].glowIntensity <= 2.2, true);
+});
+
+test("createExpandedShellGeometry offsets vertices outward along their normals", () => {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0], 3));
+
+  const expanded = createExpandedShellGeometry(geometry, 0.5);
+  const position = expanded.getAttribute("position");
+
+  assert.deepEqual(Array.from(position.array), [0, 0.5, 0]);
 });
 
 test("resolveInteractiveBuildingRoot walks up parents until it finds building metadata", () => {

@@ -6,14 +6,13 @@ import {
   resolveBuildingHighlight,
 } from "./buildingHighlightState.js";
 
-test("resolveBuildingHighlight prefers selected over hovered", () => {
+test("resolveBuildingHighlight returns hovered for the active hovered building", () => {
   assert.equal(
     resolveBuildingHighlight({
       buildingId: "building-a",
       hoveredBuildingId: "building-a",
-      selectedBuildingId: "building-a",
     }),
-    BUILDING_HIGHLIGHT.SELECTED,
+    BUILDING_HIGHLIGHT.HOVERED,
   );
 });
 
@@ -22,7 +21,6 @@ test("resolveBuildingHighlight returns hovered state for hover-only target", () 
     resolveBuildingHighlight({
       buildingId: "building-b",
       hoveredBuildingId: "building-b",
-      selectedBuildingId: null,
     }),
     BUILDING_HIGHLIGHT.HOVERED,
   );
@@ -33,18 +31,16 @@ test("resolveBuildingHighlight returns idle for non-active building", () => {
     resolveBuildingHighlight({
       buildingId: "building-c",
       hoveredBuildingId: "building-a",
-      selectedBuildingId: "building-b",
     }),
     BUILDING_HIGHLIGHT.IDLE,
   );
 });
 
-test("resolveBuildingHighlight returns idle when hover and selected are cleared", () => {
+test("resolveBuildingHighlight returns idle when hover is cleared", () => {
   assert.equal(
     resolveBuildingHighlight({
       buildingId: "building-a",
       hoveredBuildingId: null,
-      selectedBuildingId: null,
     }),
     BUILDING_HIGHLIGHT.IDLE,
   );
