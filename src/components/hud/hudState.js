@@ -5,6 +5,19 @@ import {
 } from "vue";
 import dashboardData from "./dashboardData.js";
 
+function cloneScenePath(path) {
+  if (!path || !Array.isArray(path.points) || !path.points.every(Array.isArray)) {
+    return null;
+  }
+
+  return {
+    points: path.points.map((point) => [...point]),
+    closed: path.closed,
+    speed: path.speed,
+    tubeRadius: path.tubeRadius,
+  };
+}
+
 function cloneDevice(device) {
   return {
     ...device,
@@ -19,6 +32,7 @@ function cloneDevice(device) {
       scale: device.scene.scale,
       focusTarget: device.scene.focusTarget ? [...device.scene.focusTarget] : null,
       cameraOffset: device.scene.cameraOffset ? [...device.scene.cameraOffset] : null,
+      path: cloneScenePath(device.scene.path),
     } : null,
   };
 }

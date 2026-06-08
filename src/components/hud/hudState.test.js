@@ -107,3 +107,115 @@ test("createHudDeviceState clears the focus frame after the user clears selectio
 
   assert.equal(state.selectedDeviceFocusFrame.value, null);
 });
+
+test("createHudDeviceState clones scene.path data for devices", async () => {
+  const devicesWithPath = [
+    {
+      id: "device-1",
+      name: "Robot-124",
+      type: "robot",
+      state: "run",
+      scene: {
+        position: [-8.5, 0.04, 18.2],
+        rotation: [0, 0.45, 0],
+        scale: 0.6,
+        path: {
+          points: [
+            [-8.5, 0.04, 18.2],
+            [-4.2, 0.04, 12.1],
+            [1.8, 0.04, 6.6],
+          ],
+          closed: true,
+          speed: 2.4,
+          tubeRadius: 0.18,
+        },
+      },
+    },
+  ];
+
+  const state = createHudDeviceState(devicesWithPath);
+  await nextTick();
+
+  assert.deepEqual(state.devices.value[0].scene.path, {
+    points: [
+      [-8.5, 0.04, 18.2],
+      [-4.2, 0.04, 12.1],
+      [1.8, 0.04, 6.6],
+    ],
+    closed: true,
+    speed: 2.4,
+    tubeRadius: 0.18,
+  });
+  assert.notEqual(state.devices.value[0].scene.path, devicesWithPath[0].scene.path);
+  assert.notEqual(state.devices.value[0].scene.path.points, devicesWithPath[0].scene.path.points);
+
+  devicesWithPath[0].scene.path.points[0][0] = 99;
+
+  assert.equal(state.devices.value[0].scene.path.points[0][0], -8.5);
+});
+
+test("createHudDeviceState initializes devices when scene has no path", async () => {
+  const devicesWithoutPath = [
+    {
+      id: "device-1",
+      name: "Robot-124",
+      type: "robot",
+      state: "run",
+      scene: {
+        position: [-8.5, 0.04, 18.2],
+        rotation: [0, 0.45, 0],
+        scale: 0.6,
+      },
+    },
+  ];
+
+  const state = createHudDeviceState(devicesWithoutPath);
+  await nextTick();
+
+  assert.equal(state.selectedDeviceId.value, "device-1");
+  assert.equal(state.devices.value[0].scene.path, null);
+});
+
+test("createHudDeviceState falls back to null for invalid scene.path points", async () => {
+  const devicesWithInvalidPath = [
+    {
+      id: "device-1",
+      name: "Robot-124",
+      type: "robot",
+      state: "run",
+      scene: {
+        position: [-8.5, 0.04, 18.2],
+        rotation: [0, 0.45, 0],
+        scale: 0.6,
+        path: {
+          points: "invalid",
+          closed: true,
+          speed: 2.4,
+          tubeRadius: 0.18,
+        },
+      },
+    },
+    {
+      id: "device-2",
+      name: "Dogbot-124",
+      type: "dog",
+      state: "run",
+      scene: {
+        position: [-18.2, 0.04, 6.5],
+        rotation: [0, 0.18, 0],
+        scale: 0.6,
+        path: {
+          closed: false,
+          speed: 2.1,
+          tubeRadius: 0.16,
+        },
+      },
+    },
+  ];
+
+  const state = createHudDeviceState(devicesWithInvalidPath);
+  await nextTick();
+
+  assert.equal(state.devices.value[0].scene.path, null);
+  assert.equal(state.devices.value[1].scene.path, null);
+});
