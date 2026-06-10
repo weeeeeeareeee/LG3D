@@ -15,6 +15,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  showDeviceHud: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 const centerInsetStyle = computed(() => ({
@@ -45,7 +49,7 @@ const centerInsetStyle = computed(() => ({
       class="dashboard-hud__center"
       :style="centerInsetStyle"
     >
-      <RobotInfoCard />
+      <RobotInfoCard v-if="props.showDeviceHud" />
     </main>
 
     <div
@@ -82,7 +86,7 @@ const centerInsetStyle = computed(() => ({
 .dashboard-hud :deep(button),
 .dashboard-hud :deep(input),
 .dashboard-hud :deep(a),
-.dashboard-hud :deep(.robot-card) {
+.dashboard-hud :deep(.hud-panel) {
   pointer-events: auto;
 }
 
@@ -126,7 +130,7 @@ const centerInsetStyle = computed(() => ({
   gap: 12px;
   height: 100%;
   grid-template-rows: auto auto auto 1fr;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .dashboard-hud__right {
@@ -134,7 +138,7 @@ const centerInsetStyle = computed(() => ({
   gap: 12px;
   height: 100%;
   grid-template-rows: 56px auto 1fr;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .dashboard-hud__center {

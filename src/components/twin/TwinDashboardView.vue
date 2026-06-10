@@ -11,17 +11,20 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { OutlinePass } from "three/addons/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
 import {
   CSS2DObject,
   CSS2DRenderer,
 } from "three/addons/renderers/CSS2DRenderer.js";
 import DashboardHud from "../hud/DashboardHud.vue";
 import {
+  clearSelectedDevice,
   onlineDevices,
+  selectDevice,
   selectedDevice,
   selectedDeviceId,
   saveSelectedDeviceScenePath,
@@ -31,13 +34,7 @@ import {
 import { environmentPreloadStore } from "../../loading/environmentPreloadStore.js";
 import { gltfPreloadStore } from "../../loading/gltfPreloadStore.js";
 import {
-  BUILDING_HIGHLIGHT,
-  resolveBuildingHighlight,
-} from "./buildingHighlightState.js";
-import {
-  createExpandedShellGeometry,
-  createHoverShadowLayers,
-  getHoverShellOffset,
+  collectOutlineMeshes,
   getLabelAnchorPosition,
   resolveInteractiveBuildingRoot,
 } from "./buildingSceneUtils.js";
@@ -61,10 +58,12 @@ import { buildDeviceSceneEntries } from "./deviceSceneLayout.js";
 
 defineEmits(["logout"]);
 
+const appShell = ref(null);
 const sceneRoot = ref(null);
 const showBusinessPanels = ref(true);
 const showModelControls = ref(false);
 const showRouteRecorderPanel = ref(false);
+const showCameraSnapshotPanel = ref(false);
 const exposure = ref(1.0);
 
 const wallColor = ref("#43a4fe");
@@ -78,6 +77,8 @@ const cameraFov = ref(45);
 const cameraNear = ref(0.1);
 const cameraFar = ref(1000);
 const enableWall = false;
+const INSIDE_PRISONHOUSE_URL = "/glb/inside/prisonhouse.glb";
+const SCENE_TRANSITION_MODES = ["push-fade", "fade", "scan"];
 const OUTSIDE_BASE_MODEL_URLS = [
   "/glb/outside/dimian.glb",
   "/glb/outside/factory.glb",
@@ -94,43 +95,71 @@ const BUILDING_DEFS = [
   { id: "building-g", url: "/glb/outside/building-g.glb", label: "展览馆", labelOffset: 6.5 },
   { id: "building-h", url: "/glb/outside/building-h.glb", label: "展览馆", labelOffset: 6.5 },
 ];
-const [defaultHoverShadowLayer] = createHoverShadowLayers();
-const hoverShellOffsetRatio = ref(0.02);
-const hoverShellOpacity = ref(0.1);
-const hoverShellFeather = ref(0.6);
-const hoverShellGlowIntensity = ref(0.8);
-const hoverBloomStrength = ref(0.2);
-const hoverBloomRadius = ref(0.2);
-const hoverBloomThreshold = ref(0.2);
-const HOVER_SHADOW_STYLE = Object.freeze({
-  minOffset: 0.08,
-  maxOffset: 0.18,
-});
-const ENABLE_HOVER_BLOOM = true;
-const BASE_SCENE_LAYER = 0;
-const HOVER_BLOOM_LAYER = 1;
+const outlineVisibleEdgeColor = ref("#4d57fd");
+const outlineHiddenEdgeColor = ref("#8a90f3");
+const outlineEdgeGlow = ref(2);
+const outlineEdgeThickness = ref(1);
+const outlineEdgeStrength = ref(4);
+const outlinePulsePeriod = ref(100);
 const hoveredBuildingId = ref(null);
+const sceneMode = ref("outside");
+const sceneTransitionMode = ref("push-fade");
+const sceneTransitionDurationMs = ref(1200);
+const sceneTransitionOverlayIntensity = ref(0.72);
+const sceneTransitionEasePower = ref(2.2);
+const sceneTransitionPushDistance = ref(12);
+const sceneTransitionPushHeight = ref(5);
+const sceneTransitionScanWidth = ref(0.18);
+const sceneTransitionScanSpeed = ref(1);
+const isSceneTransitionActive = ref(false);
+const sceneTransitionProgress = ref(0);
+const sceneTransitionTargetMode = ref(null);
 
 const defaultCameraPos = ref(readStoredVector("cameraPos", [-60, 70, 210]));
 const defaultCameraTarget = ref(readStoredVector("cameraTarget", [0, 0, 0]));
+const currentCameraPos = ref([0, 0, 0]);
+const currentCameraTarget = ref([0, 0, 0]);
+const deviceScaleMultiplier = ref(1);
 const isRecordingPath = ref(false);
 const recordedPathPoints = ref([]);
 const isRecordedPathClosed = ref(false);
 const routeRecordMessage = ref("开启后点击场景地面打点");
 
 const cameraNearLabel = computed(() => cameraNear.value.toFixed(1));
+const deviceScaleMultiplierLabel = computed(() => deviceScaleMultiplier.value.toFixed(2));
 const exposureLabel = computed(() => exposure.value.toFixed(2));
 const wallOpacityLabel = computed(() => wallOpacity.value.toFixed(1));
 const scanSpeedLabel = computed(() => scanSpeed.value.toFixed(2));
 const scanWidthLabel = computed(() => scanWidth.value.toFixed(2));
 const scanIntervalLabel = computed(() => scanInterval.value.toFixed(1));
-const hoverShellOffsetRatioLabel = computed(() => hoverShellOffsetRatio.value.toFixed(3));
-const hoverShellOpacityLabel = computed(() => hoverShellOpacity.value.toFixed(2));
-const hoverShellFeatherLabel = computed(() => hoverShellFeather.value.toFixed(2));
-const hoverShellGlowIntensityLabel = computed(() => hoverShellGlowIntensity.value.toFixed(2));
-const hoverBloomStrengthLabel = computed(() => hoverBloomStrength.value.toFixed(2));
-const hoverBloomRadiusLabel = computed(() => hoverBloomRadius.value.toFixed(2));
-const hoverBloomThresholdLabel = computed(() => hoverBloomThreshold.value.toFixed(2));
+const outlineEdgeGlowLabel = computed(() => outlineEdgeGlow.value.toFixed(1));
+const outlineEdgeThicknessLabel = computed(() => outlineEdgeThickness.value.toFixed(1));
+const outlineEdgeStrengthLabel = computed(() => outlineEdgeStrength.value.toFixed(1));
+const outlinePulsePeriodLabel = computed(() => outlinePulsePeriod.value.toFixed(0));
+const sceneTransitionDurationLabel = computed(() => sceneTransitionDurationMs.value.toFixed(0));
+const sceneTransitionOverlayIntensityLabel = computed(() => sceneTransitionOverlayIntensity.value.toFixed(2));
+const sceneTransitionEasePowerLabel = computed(() => sceneTransitionEasePower.value.toFixed(1));
+const sceneTransitionPushDistanceLabel = computed(() => sceneTransitionPushDistance.value.toFixed(1));
+const sceneTransitionPushHeightLabel = computed(() => sceneTransitionPushHeight.value.toFixed(1));
+const sceneTransitionScanWidthLabel = computed(() => sceneTransitionScanWidth.value.toFixed(2));
+const sceneTransitionScanSpeedLabel = computed(() => sceneTransitionScanSpeed.value.toFixed(2));
+const sceneTransitionOverlayStyle = computed(() => {
+  const progress = sceneTransitionProgress.value;
+  const midpointFade = 1 - Math.abs(progress - 0.5) * 2;
+  const opacity = isSceneTransitionActive.value
+    ? midpointFade * sceneTransitionOverlayIntensity.value
+    : 0;
+  const scanPosition = (progress * (1 + sceneTransitionScanWidth.value * 2)) - sceneTransitionScanWidth.value;
+
+  return {
+    opacity: `${opacity}`,
+    "--transition-progress": `${progress}`,
+    "--transition-opacity": `${sceneTransitionOverlayIntensity.value}`,
+    "--transition-scan-width": `${sceneTransitionScanWidth.value}`,
+    "--transition-scan-speed": `${sceneTransitionScanSpeed.value}`,
+    "--transition-scan-position": `${scanPosition * 100}%`,
+  };
+});
 
 let renderer;
 let labelRenderer;
@@ -139,21 +168,21 @@ let camera;
 let controls;
 let animationFrame = 0;
 let wallUniforms = null;
-let bloomComposer;
-let finalComposer;
-let bloomPass;
-let finalBlendPass;
-let finalOutputPass;
+let effectComposer;
+let outlinePass;
+let effectFXAA;
 const loader = new GLTFLoader();
 const outsideSceneGroup = new THREE.Group();
 const deviceSceneGroup = new THREE.Group();
+const insideSceneGroup = new THREE.Group();
 const interactiveBuildings = new Map();
 const deviceSceneInstances = new Map();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-const bloomLayer = new THREE.Layers();
 let outsideModelsFinished = 0;
 let outsideEdgeShadow = null;
+let insideSceneModel = null;
+let insideSceneLoadPromise = null;
 let deviceSceneSyncToken = 0;
 const deviceAnimationClock = new THREE.Clock();
 const deviceFocusTarget = {
@@ -162,8 +191,20 @@ const deviceFocusTarget = {
   trackingDeviceId: null,
 };
 const pathRecordingPointerOptions = { capture: true };
-
-bloomLayer.set(HOVER_BLOOM_LAYER);
+const sceneTransitionState = {
+  switchApplied: false,
+  resolve: null,
+  buildingId: null,
+  startPosition: new THREE.Vector3(),
+  startTarget: new THREE.Vector3(),
+  endPosition: new THREE.Vector3(),
+  endTarget: new THREE.Vector3(),
+};
+const sceneTransitionUpVector = new THREE.Vector3(0, 1, 0);
+const sceneTransitionTempA = new THREE.Vector3();
+const sceneTransitionTempB = new THREE.Vector3();
+const sceneTransitionTempC = new THREE.Vector3();
+const sceneTransitionTempD = new THREE.Vector3();
 
 function readStoredVector(key, fallback) {
   try {
@@ -198,11 +239,36 @@ function saveCameraView() {
   localStorage.setItem("cameraTarget", JSON.stringify(target));
 }
 
+function easeSceneTransitionProgress(value) {
+  const clamped = THREE.MathUtils.clamp(value, 0, 1);
+  const power = Math.max(sceneTransitionEasePower.value, 0.5);
+  return clamped < 0.5
+    ? 0.5 * Math.pow(clamped * 2, power)
+    : 1 - (0.5 * Math.pow((1 - clamped) * 2, power));
+}
+
+function resolveOutsideSceneCameraFrame() {
+  return {
+    position: new THREE.Vector3(...defaultCameraPos.value),
+    target: new THREE.Vector3(...defaultCameraTarget.value),
+  };
+}
+
+function syncCurrentCameraSnapshot() {
+  if (!camera || !controls) {
+    return;
+  }
+
+  currentCameraPos.value = camera.position.toArray().map((value) => Number(value.toFixed(2)));
+  currentCameraTarget.value = controls.target.toArray().map((value) => Number(value.toFixed(2)));
+}
+
 function handlePanelShortcut(event) {
   const panelShortcuts = {
     F1: showBusinessPanels,
     F2: showModelControls,
     F3: showRouteRecorderPanel,
+    F4: showCameraSnapshotPanel,
   };
   const targetPanel = panelShortcuts[event.key];
 
@@ -236,10 +302,13 @@ function initScene() {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(...defaultCameraTarget.value);
   controls.update();
+  syncCurrentCameraSnapshot();
 
   scene.add(outsideSceneGroup);
   scene.add(deviceSceneGroup);
+  scene.add(insideSceneGroup);
   addPathRecordingGround();
+  syncSceneVisibility();
   addLights();
   loadEnvironment();
   loadOutsideModels();
@@ -250,7 +319,7 @@ function initScene() {
 
   window.addEventListener("resize", resizeScene);
   window.addEventListener("keydown", handlePanelShortcut);
-  renderer.domElement.addEventListener("pointerdown", handleScenePointerDown, pathRecordingPointerOptions);
+  appShell.value?.addEventListener("pointerdown", handleScenePointerDown, pathRecordingPointerOptions);
   renderer.domElement.addEventListener("pointermove", handlePointerMove);
   renderer.domElement.addEventListener("pointerleave", handlePointerLeave);
   animate();
@@ -265,61 +334,26 @@ function initLabelRenderer() {
 }
 
 function initPostProcessing() {
-  if (!ENABLE_HOVER_BLOOM) return;
+  const width = sceneRoot.value.clientWidth;
+  const height = sceneRoot.value.clientHeight;
 
-  const renderSize = new THREE.Vector2(
-    sceneRoot.value.clientWidth,
-    sceneRoot.value.clientHeight,
-  );
+  effectComposer = new EffectComposer(renderer);
+  effectComposer.addPass(new RenderPass(scene, camera));
 
-  bloomPass = new UnrealBloomPass(
-    renderSize,
-    hoverBloomStrength.value,
-    hoverBloomRadius.value,
-    hoverBloomThreshold.value,
-  );
+  outlinePass = new OutlinePass(new THREE.Vector2(width, height), scene, camera);
+  outlinePass.visibleEdgeColor = new THREE.Color(outlineVisibleEdgeColor.value);
+  outlinePass.hiddenEdgeColor = new THREE.Color(outlineHiddenEdgeColor.value);
+  outlinePass.edgeGlow = outlineEdgeGlow.value;
+  outlinePass.edgeThickness = outlineEdgeThickness.value;
+  outlinePass.edgeStrength = outlineEdgeStrength.value;
+  outlinePass.pulsePeriod = outlinePulsePeriod.value;
+  outlinePass.selectedObjects = [];
+  effectComposer.addPass(outlinePass);
 
-  bloomComposer = new EffectComposer(renderer);
-  bloomComposer.renderToScreen = false;
-  bloomComposer.addPass(new RenderPass(scene, camera));
-  bloomComposer.addPass(bloomPass);
-
-  finalBlendPass = new ShaderPass(
-    new THREE.ShaderMaterial({
-      uniforms: {
-        baseTexture: { value: null },
-        bloomTexture: { value: bloomComposer.renderTarget2.texture },
-      },
-      vertexShader: `
-        varying vec2 vUv;
-
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform sampler2D baseTexture;
-        uniform sampler2D bloomTexture;
-        varying vec2 vUv;
-
-        void main() {
-          vec4 baseColor = texture2D(baseTexture, vUv);
-          vec4 bloomColor = texture2D(bloomTexture, vUv);
-          gl_FragColor = baseColor + bloomColor;
-        }
-      `,
-      defines: {},
-    }),
-    "baseTexture",
-  );
-  finalBlendPass.material.transparent = true;
-
-  finalComposer = new EffectComposer(renderer);
-  finalComposer.addPass(new RenderPass(scene, camera));
-  finalComposer.addPass(finalBlendPass);
-  finalOutputPass = new OutputPass();
-  finalComposer.addPass(finalOutputPass);
+  effectFXAA = new ShaderPass(FXAAShader);
+  effectFXAA.uniforms.resolution.value.set(1 / width, 1 / height);
+  effectComposer.addPass(effectFXAA);
+  effectComposer.addPass(new OutputPass());
 }
 
 function addLights() {
@@ -339,12 +373,12 @@ function addLights() {
 }
 
 function loadEnvironment() {
-  environmentPreloadStore.preload("/daytime.exr").then((texture) => {
+  environmentPreloadStore.preload("/yun.hdr").then((texture) => {
     texture.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = texture;
     scene.background = texture;
   }).catch((error) => {
-    console.error("Failed to load environment texture: /daytime.exr", error);
+    console.error("Failed to load environment texture: /yun.hdr", error);
   });
 }
 
@@ -384,6 +418,218 @@ function loadOutsideModels() {
 
       markOutsideModelFinished(totalOutsideModels);
     });
+  });
+}
+
+function syncSceneVisibility() {
+  const isOutside = sceneMode.value === "outside";
+  outsideSceneGroup.visible = isOutside;
+  deviceSceneGroup.visible = isOutside;
+  insideSceneGroup.visible = !isOutside;
+  if (pathRecordingGround) {
+    pathRecordingGround.visible = isOutside;
+  }
+  if (outsideEdgeShadow) {
+    outsideEdgeShadow.visible = isOutside;
+  }
+}
+
+function ensureInsideSceneLoaded() {
+  if (insideSceneModel) {
+    return Promise.resolve(insideSceneModel);
+  }
+
+  if (insideSceneLoadPromise) {
+    return insideSceneLoadPromise;
+  }
+
+  insideSceneLoadPromise = new Promise((resolve, reject) => {
+    loadModel(INSIDE_PRISONHOUSE_URL, [0, 0, 0], 1, insideSceneGroup, (error, model) => {
+      if (error || !model) {
+        insideSceneLoadPromise = null;
+        reject(error ?? new Error("Failed to load inside scene"));
+        return;
+      }
+
+      insideSceneModel = model;
+      insideSceneLoadPromise = null;
+      resolve(model);
+    });
+  });
+
+  return insideSceneLoadPromise;
+}
+
+function resolveInsideSceneCameraFrame() {
+  if (!insideSceneModel) {
+    return {
+      position: new THREE.Vector3(0, 18, 38),
+      target: new THREE.Vector3(0, 8, 0),
+    };
+  }
+
+  insideSceneModel.updateWorldMatrix(true, true);
+  const bounds = new THREE.Box3().setFromObject(insideSceneModel);
+  if (bounds.isEmpty()) {
+    return {
+      position: new THREE.Vector3(0, 18, 38),
+      target: new THREE.Vector3(0, 8, 0),
+    };
+  }
+
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  const maxDimension = Math.max(size.x, size.y, size.z, 1);
+
+  return {
+    position: new THREE.Vector3(
+      center.x + maxDimension * 0.55,
+      center.y + maxDimension * 0.4,
+      center.z + maxDimension * 0.95,
+    ),
+    target: center.clone(),
+  };
+}
+
+function focusInsideScene() {
+  if (!camera || !controls) {
+    return;
+  }
+
+  const frame = resolveInsideSceneCameraFrame();
+  camera.position.copy(frame.position);
+  controls.target.copy(frame.target);
+  controls.update();
+}
+
+function resolveBuildingTransitionTarget(buildingId) {
+  const building = buildingId ? interactiveBuildings.get(buildingId) : null;
+  if (!building?.root) {
+    return null;
+  }
+
+  const bounds = new THREE.Box3().setFromObject(building.root);
+  if (bounds.isEmpty()) {
+    return null;
+  }
+
+  const center = bounds.getCenter(sceneTransitionTempA);
+  const startPosition = camera.position.clone();
+  const direction = sceneTransitionTempB.subVectors(center, startPosition);
+
+  if (direction.lengthSq() <= 0.0001) {
+    direction.set(0, 0, -1);
+  } else {
+    direction.normalize();
+  }
+
+  const heightOffset = sceneTransitionTempC.copy(sceneTransitionUpVector)
+    .multiplyScalar(sceneTransitionPushHeight.value);
+
+  return {
+    position: startPosition.clone()
+      .add(direction.multiplyScalar(sceneTransitionPushDistance.value))
+      .add(heightOffset),
+    target: center.clone(),
+  };
+}
+
+function applySceneModeFrame(mode) {
+  if (!camera || !controls) {
+    return;
+  }
+
+  if (mode === "inside") {
+    focusInsideScene();
+    return;
+  }
+
+  resetCamera();
+}
+
+function prepareSceneTransitionFrames(targetMode, options = {}) {
+  sceneTransitionState.startPosition.copy(camera.position);
+  sceneTransitionState.startTarget.copy(controls.target);
+
+  if (targetMode === "inside" && sceneTransitionMode.value === "push-fade") {
+    const buildingFrame = resolveBuildingTransitionTarget(options.buildingId ?? null);
+    if (buildingFrame) {
+      sceneTransitionState.endPosition.copy(buildingFrame.position);
+      sceneTransitionState.endTarget.copy(buildingFrame.target);
+      return;
+    }
+  }
+
+  if (targetMode === "outside") {
+    const outsideFrame = resolveOutsideSceneCameraFrame();
+    sceneTransitionState.endPosition.copy(outsideFrame.position);
+    sceneTransitionState.endTarget.copy(outsideFrame.target);
+    return;
+  }
+
+  const insideFrame = resolveInsideSceneCameraFrame();
+  sceneTransitionState.endPosition.copy(insideFrame.position);
+  sceneTransitionState.endTarget.copy(insideFrame.target);
+}
+
+function applySceneTransitionFrame() {
+  if (!camera || !controls) {
+    return;
+  }
+
+  if (sceneTransitionState.switchApplied) {
+    return;
+  }
+
+  if (sceneTransitionMode.value !== "push-fade") {
+    return;
+  }
+
+  const easedProgress = easeSceneTransitionProgress(
+    Math.min(sceneTransitionProgress.value * 2, 1),
+  );
+
+  sceneTransitionTempD.lerpVectors(
+    sceneTransitionState.startPosition,
+    sceneTransitionState.endPosition,
+    easedProgress,
+  );
+  camera.position.copy(sceneTransitionTempD);
+  controls.target.lerpVectors(
+    sceneTransitionState.startTarget,
+    sceneTransitionState.endTarget,
+    easedProgress,
+  );
+}
+
+function finishSceneTransition() {
+  isSceneTransitionActive.value = false;
+  sceneTransitionProgress.value = 0;
+  sceneTransitionTargetMode.value = null;
+  sceneTransitionState.switchApplied = false;
+  sceneTransitionState.buildingId = null;
+  sceneTransitionState.resolve?.();
+  sceneTransitionState.resolve = null;
+}
+
+function applySceneTransitionSwitch(targetMode) {
+  sceneMode.value = targetMode;
+  syncSceneVisibility();
+  applySceneModeFrame(targetMode);
+}
+
+async function runSceneTransition(targetMode, options = {}) {
+  if (isSceneTransitionActive.value || sceneMode.value === targetMode) return;
+
+  sceneTransitionTargetMode.value = targetMode;
+  sceneTransitionProgress.value = 0;
+  isSceneTransitionActive.value = true;
+  sceneTransitionState.switchApplied = false;
+  sceneTransitionState.buildingId = options.buildingId ?? null;
+  prepareSceneTransitionFrames(targetMode, options);
+
+  await new Promise((resolve) => {
+    sceneTransitionState.resolve = resolve;
   });
 }
 
@@ -436,6 +682,16 @@ function syncSelectedDeviceRoute() {
       });
       deviceSceneGroup.add(instance.routeMesh);
     }
+  });
+}
+
+function resolveDeviceDisplayScale(baseScale) {
+  return baseScale * deviceScaleMultiplier.value;
+}
+
+function applyDeviceScaleMultiplier() {
+  deviceSceneInstances.forEach((instance) => {
+    instance.model.scale.setScalar(resolveDeviceDisplayScale(instance.baseScale));
   });
 }
 
@@ -534,6 +790,7 @@ function setPathRecordingEnabled(enabled) {
   if (enabled) {
     pauseDeviceLookAt();
   }
+  updateSceneCursor(enabled ? "crosshair" : "");
   routeRecordMessage.value = enabled
     ? "点击场景地面添加路径点"
     : "开启后点击场景地面打点";
@@ -626,7 +883,7 @@ function syncDeviceSceneInstances(entries) {
   clearDeviceSceneInstances();
 
   entries.forEach((entry) => {
-    loadModel(entry.url, entry.position, entry.scale, deviceSceneGroup, (error, model) => {
+    loadModel(entry.url, entry.position, resolveDeviceDisplayScale(entry.scale), deviceSceneGroup, (error, model) => {
       if (syncToken !== deviceSceneSyncToken) {
         if (model) {
           deviceSceneGroup.remove(model);
@@ -656,6 +913,7 @@ function syncDeviceSceneInstances(entries) {
       deviceSceneInstances.set(entry.deviceId, {
         model,
         hudAnchorLocal,
+        baseScale: entry.scale,
         pathMotion,
         progress: 0,
         routeMesh: null,
@@ -742,100 +1000,6 @@ function createBuildingLabel(definition, model, bounds) {
   return labelObject;
 }
 
-function createHoverShellMaterial(layer) {
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      uGlowColor: { value: new THREE.Color(layer.color) },
-      uHoverOpacity: { value: layer.opacity },
-      uGlowIntensity: { value: layer.glowIntensity },
-      uHoverFeather: { value: layer.feather },
-    },
-    vertexShader: `
-      varying vec3 vShellNormal;
-      varying vec3 vViewDirection;
-
-      void main() {
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        vShellNormal = normalize(normalMatrix * normal);
-        vViewDirection = normalize(-mvPosition.xyz);
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uGlowColor;
-      uniform float uHoverOpacity;
-      uniform float uGlowIntensity;
-      uniform float uHoverFeather;
-      varying vec3 vShellNormal;
-      varying vec3 vViewDirection;
-
-      void main() {
-        float rim = 1.0 - max(dot(normalize(vShellNormal), normalize(vViewDirection)), 0.0);
-        float edgeStart = mix(0.9, 0.8, clamp(uHoverFeather, 0.0, 1.0));
-        float glowBand = smoothstep(edgeStart, 1.0, rim);
-        float alpha = pow(glowBand, 2.4) * uHoverOpacity;
-
-        if (alpha <= 0.001) {
-          discard;
-        }
-
-        vec3 color = uGlowColor * (0.18 + (glowBand * uGlowIntensity));
-        gl_FragColor = vec4(color, alpha);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    blending: THREE.AdditiveBlending,
-    side: THREE.BackSide,
-    lights: false,
-  });
-  material.toneMapped = false;
-  material.userData.hoverUniforms = material.uniforms;
-
-  return material;
-}
-
-function createBuildingHoverShadowShell(model, bounds) {
-  const shellGroup = new THREE.Group();
-  const baseShellOffset = getHoverShellOffset(bounds, {
-    ratio: hoverShellOffsetRatio.value,
-    minOffset: HOVER_SHADOW_STYLE.minOffset,
-    maxOffset: HOVER_SHADOW_STYLE.maxOffset,
-  });
-
-  model.updateWorldMatrix(true, true);
-
-  resolveHoverShadowLayers().forEach((layer, index) => {
-    model.traverse((object) => {
-      if (!object.isMesh || !object.geometry?.attributes?.position || !object.geometry?.attributes?.normal) {
-        return;
-      }
-
-      const shellOffset = baseShellOffset * layer.offsetScale;
-      const shellMesh = new THREE.Mesh(
-        createExpandedShellGeometry(object.geometry, shellOffset),
-        createHoverShellMaterial({
-          ...layer,
-        }),
-      );
-      shellMesh.position.copy(object.getWorldPosition(new THREE.Vector3()));
-      shellMesh.quaternion.copy(object.getWorldQuaternion(new THREE.Quaternion()));
-      shellMesh.scale.copy(object.getWorldScale(new THREE.Vector3()));
-      shellMesh.raycast = () => null;
-      shellMesh.renderOrder = 6 + index;
-      shellMesh.layers.set(HOVER_BLOOM_LAYER);
-      shellGroup.add(shellMesh);
-    });
-  });
-
-  shellGroup.visible = false;
-  shellGroup.renderOrder = 6;
-  shellGroup.layers.set(HOVER_BLOOM_LAYER);
-  shellGroup.userData.highlightState = BUILDING_HIGHLIGHT.IDLE;
-  return shellGroup;
-}
-
 function registerInteractiveBuilding(definition, model) {
   model.userData.buildingId = definition.id;
   model.updateWorldMatrix(true, true);
@@ -844,90 +1008,30 @@ function registerInteractiveBuilding(definition, model) {
   if (bounds.isEmpty()) return;
 
   const labelObject = createBuildingLabel(definition, model, bounds);
-  const hoverShadowShell = createBuildingHoverShadowShell(model, bounds);
 
   interactiveBuildings.set(definition.id, {
     ...definition,
-    group: model,
-    bounds,
+    root: model,
     labelObject,
-    hoverShadowShell,
   });
 
   model.add(labelObject);
-  scene.add(hoverShadowShell);
-  applyBuildingHighlightState();
 }
 
-function resolveHoverShadowLayers() {
-  return [
-    {
-      color: defaultHoverShadowLayer.color,
-      offsetScale: defaultHoverShadowLayer.offsetScale,
-      opacity: hoverShellOpacity.value,
-      feather: hoverShellFeather.value,
-      glowIntensity: hoverShellGlowIntensity.value,
-    },
-  ];
+function setHoveredOutlineObjects(rootOrNull) {
+  if (!outlinePass) {
+    return;
+  }
+
+  outlinePass.selectedObjects = collectOutlineMeshes(rootOrNull);
 }
 
-function rebuildHoverShadowShells() {
-  interactiveBuildings.forEach((building, buildingId) => {
-    building.hoverShadowShell.traverse((object) => {
-      if (!object.isMesh) return;
-      object.geometry?.dispose();
-      object.material?.dispose?.();
-    });
-    scene.remove(building.hoverShadowShell);
+function clearHoveredOutlineObjects() {
+  if (!outlinePass) {
+    return;
+  }
 
-    const hoverShadowShell = createBuildingHoverShadowShell(building.group, building.bounds);
-    building.hoverShadowShell = hoverShadowShell;
-    scene.add(hoverShadowShell);
-
-    const state = resolveBuildingHighlight({
-      buildingId,
-      hoveredBuildingId: hoveredBuildingId.value,
-    });
-    applyHoverShadowStyle(building, state);
-  });
-}
-
-function updateHoverShellMaterialUniforms() {
-  interactiveBuildings.forEach((building) => {
-    building.hoverShadowShell.traverse((object) => {
-      if (!object.isMesh) return;
-      const uniforms = object.material?.userData?.hoverUniforms;
-      if (!uniforms) return;
-
-      uniforms.uHoverOpacity.value = hoverShellOpacity.value;
-      uniforms.uHoverFeather.value = hoverShellFeather.value;
-      uniforms.uGlowIntensity.value = hoverShellGlowIntensity.value;
-    });
-  });
-}
-
-function updateHoverBloomPass() {
-  if (!bloomPass) return;
-  bloomPass.strength = hoverBloomStrength.value;
-  bloomPass.radius = hoverBloomRadius.value;
-  bloomPass.threshold = hoverBloomThreshold.value;
-}
-
-function applyHoverShadowStyle(building, state) {
-  const { hoverShadowShell } = building;
-  hoverShadowShell.userData.highlightState = state;
-  hoverShadowShell.visible = state === BUILDING_HIGHLIGHT.HOVERED;
-}
-
-function applyBuildingHighlightState() {
-  interactiveBuildings.forEach((building, buildingId) => {
-    const state = resolveBuildingHighlight({
-      buildingId,
-      hoveredBuildingId: hoveredBuildingId.value,
-    });
-
-    applyHoverShadowStyle(building, state);
-  });
+  outlinePass.selectedObjects = [];
 }
 
 function updatePointerFromEvent(event) {
@@ -937,6 +1041,7 @@ function updatePointerFromEvent(event) {
 }
 
 function findBuildingIdFromEvent(event) {
+  if (sceneMode.value !== "outside") return null;
   if (isRecordingPath.value) return null;
 
   updatePointerFromEvent(event);
@@ -950,10 +1055,131 @@ function findBuildingIdFromEvent(event) {
   return hitRoot?.userData?.buildingId ?? null;
 }
 
-function handleScenePointerDown(event) {
-  if (!isRecordingPath.value || !pathRecordingGround || event.button !== 0) {
+function findDeviceIdFromObject(object) {
+  let current = object;
+
+  while (current) {
+    if (current.userData?.deviceId && deviceSceneInstances.has(current.userData.deviceId)) {
+      return current.userData.deviceId;
+    }
+    current = current.parent;
+  }
+
+  return null;
+}
+
+function findDeviceIdFromEvent(event) {
+  if (sceneMode.value !== "outside") return null;
+
+  updatePointerFromEvent(event);
+  raycaster.setFromCamera(pointer, camera);
+
+  const intersections = raycaster.intersectObjects(
+    [...deviceSceneInstances.values()].map((instance) => instance.model),
+    true,
+  );
+  return intersections.length ? findDeviceIdFromObject(intersections[0].object) : null;
+}
+
+function setSceneCursor(cursor) {
+  if (!renderer?.domElement) return;
+  if (renderer.domElement.style.cursor === cursor) return;
+  renderer.domElement.style.cursor = cursor;
+}
+
+function updateSceneCursor(cursor = "") {
+  setSceneCursor(cursor);
+}
+
+function shouldIgnoreScenePointerEvent(event) {
+  const target = event.target;
+  if (!(target instanceof Element)) return false;
+
+  return Boolean(target.closest([
+    ".dashboard-hud__top",
+    ".hud-panel",
+    ".route-recorder-panel",
+    ".camera-snapshot-panel",
+    ".control-panel",
+    ".logout-chip",
+    "button",
+    "input",
+    "select",
+    "textarea",
+    "a",
+    "[role='button']",
+  ].join(",")));
+}
+
+function toggleDeviceSelection(deviceId) {
+  if (!deviceId) return false;
+
+  if (selectedDeviceId.value === deviceId) {
+    clearSelectedDevice();
+  } else {
+    selectDevice(deviceId);
+  }
+
+  return true;
+}
+
+async function enterInsideScene(buildingId) {
+  if (!buildingId || sceneMode.value === "inside" || isSceneTransitionActive.value) {
     return;
   }
+
+  hoveredBuildingId.value = null;
+  clearHoveredOutlineObjects();
+  clearSelectedDevice();
+  setSelectedDeviceScreenPosition(null);
+  setSelectedDeviceFocusFrame(null);
+  if (isRecordingPath.value) {
+    setPathRecordingEnabled(false);
+  }
+  clearPathRecordingPreview();
+  await ensureInsideSceneLoaded();
+  await runSceneTransition("inside", { buildingId });
+}
+
+async function returnToOutsideScene() {
+  if (sceneMode.value !== "inside" || isSceneTransitionActive.value) {
+    return;
+  }
+
+  await runSceneTransition("outside");
+}
+
+async function handleScenePointerDown(event) {
+  if (event.button !== 0) {
+    return;
+  }
+
+  if (shouldIgnoreScenePointerEvent(event)) {
+    return;
+  }
+
+  if (sceneMode.value === "inside" || isSceneTransitionActive.value) {
+    return;
+  }
+
+  if (!isRecordingPath.value) {
+    const deviceId = findDeviceIdFromEvent(event);
+    if (toggleDeviceSelection(deviceId)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+
+    const buildingId = findBuildingIdFromEvent(event);
+    if (buildingId) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      await enterInsideScene(buildingId);
+    }
+    return;
+  }
+
+  if (!pathRecordingGround) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -981,18 +1207,47 @@ function handleScenePointerDown(event) {
 }
 
 function handlePointerMove(event) {
+  if (isSceneTransitionActive.value) {
+    hoveredBuildingId.value = null;
+    clearHoveredOutlineObjects();
+    updateSceneCursor("");
+    return;
+  }
+
+  if (sceneMode.value === "inside") {
+    hoveredBuildingId.value = null;
+    clearHoveredOutlineObjects();
+    updateSceneCursor("");
+    return;
+  }
+
+  if (isRecordingPath.value) {
+    updateSceneCursor("crosshair");
+    return;
+  }
+
+  const deviceId = findDeviceIdFromEvent(event);
   const buildingId = findBuildingIdFromEvent(event);
+  updateSceneCursor(deviceId || buildingId ? "pointer" : "");
   if (hoveredBuildingId.value === buildingId) return;
 
   hoveredBuildingId.value = buildingId;
-  applyBuildingHighlightState();
+
+  if (!buildingId) {
+    clearHoveredOutlineObjects();
+    return;
+  }
+
+  const building = interactiveBuildings.get(buildingId);
+  setHoveredOutlineObjects(building?.root ?? null);
 }
 
 function handlePointerLeave() {
+  updateSceneCursor("");
   if (hoveredBuildingId.value === null) return;
 
   hoveredBuildingId.value = null;
-  applyBuildingHighlightState();
+  clearHoveredOutlineObjects();
 }
 
 function addOutsideEdgeShadow() {
@@ -1080,6 +1335,7 @@ function addOutsideEdgeShadow() {
   outsideEdgeShadow.rotation.x = -Math.PI / 2;
   outsideEdgeShadow.position.set(centerX, bounds.min.y + 0.12, centerZ);
   outsideEdgeShadow.renderOrder = 2;
+  outsideEdgeShadow.visible = sceneMode.value === "outside";
   scene.add(outsideEdgeShadow);
 }
 
@@ -1155,6 +1411,27 @@ function animate() {
     wallUniforms.uTime.value += deltaSeconds;
   }
 
+  if (isSceneTransitionActive.value && sceneTransitionTargetMode.value) {
+    sceneTransitionProgress.value = Math.min(
+      sceneTransitionProgress.value + ((deltaSeconds * 1000) / sceneTransitionDurationMs.value),
+      1,
+    );
+
+    const targetMode = sceneTransitionTargetMode.value;
+    if (sceneTransitionProgress.value >= 0.5 && !sceneTransitionState.switchApplied) {
+      sceneTransitionState.switchApplied = true;
+      sceneMode.value = targetMode;
+      syncSceneVisibility();
+      applySceneModeFrame(targetMode);
+    }
+
+    applySceneTransitionFrame();
+
+    if (sceneTransitionProgress.value >= 1) {
+      finishSceneTransition();
+    }
+  }
+
   deviceSceneInstances.forEach((instance) => {
     if (!instance.pathMotion) {
       return;
@@ -1195,32 +1472,15 @@ function animate() {
   }
 
   controls?.update();
+  syncCurrentCameraSnapshot();
   syncSelectedDeviceHudPosition();
-  if (ENABLE_HOVER_BLOOM) {
-    renderSceneWithHoverBloom();
+
+  if (effectComposer) {
+    effectComposer.render();
   } else {
     renderer.render(scene, camera);
   }
   labelRenderer?.render(scene, camera);
-}
-
-function renderSceneWithHoverBloom() {
-  if (!renderer || !scene || !camera || !bloomComposer || !finalComposer) {
-    renderer?.render(scene, camera);
-    return;
-  }
-
-  const previousBackground = scene.background;
-  const previousMask = camera.layers.mask;
-
-  scene.background = null;
-  camera.layers.set(HOVER_BLOOM_LAYER);
-  bloomComposer.render();
-
-  scene.background = previousBackground;
-  camera.layers.set(BASE_SCENE_LAYER);
-  finalComposer.render();
-  camera.layers.mask = previousMask;
 }
 
 function resizeScene() {
@@ -1229,8 +1489,11 @@ function resizeScene() {
   camera.aspect = clientWidth / clientHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(clientWidth, clientHeight);
-  bloomComposer?.setSize(clientWidth, clientHeight);
-  finalComposer?.setSize(clientWidth, clientHeight);
+  effectComposer?.setSize(clientWidth, clientHeight);
+  outlinePass?.setSize(clientWidth, clientHeight);
+  if (effectFXAA) {
+    effectFXAA.uniforms.resolution.value.set(1 / clientWidth, 1 / clientHeight);
+  }
   labelRenderer?.setSize(clientWidth, clientHeight);
 }
 
@@ -1238,9 +1501,10 @@ function disposeScene() {
   cancelAnimationFrame(animationFrame);
   window.removeEventListener("resize", resizeScene);
   window.removeEventListener("keydown", handlePanelShortcut);
-  renderer?.domElement?.removeEventListener("pointerdown", handleScenePointerDown, pathRecordingPointerOptions);
+  appShell.value?.removeEventListener("pointerdown", handleScenePointerDown, pathRecordingPointerOptions);
   renderer?.domElement?.removeEventListener("pointermove", handlePointerMove);
   renderer?.domElement?.removeEventListener("pointerleave", handlePointerLeave);
+  updateSceneCursor("");
   controls?.dispose();
   interactiveBuildings.clear();
   clearDeviceSceneInstances();
@@ -1248,6 +1512,7 @@ function disposeScene() {
   setSelectedDeviceScreenPosition(null);
   setSelectedDeviceFocusFrame(null);
   hoveredBuildingId.value = null;
+  clearHoveredOutlineObjects();
   scene?.traverse((object) => {
     if (!object.isMesh) return;
     object.geometry?.dispose();
@@ -1257,11 +1522,8 @@ function disposeScene() {
       object.material?.dispose();
     }
   });
-  bloomPass?.dispose();
-  finalBlendPass?.material?.dispose?.();
-  finalOutputPass?.dispose?.();
-  bloomComposer?.dispose();
-  finalComposer?.dispose();
+  outlinePass?.dispose?.();
+  effectComposer?.dispose();
   labelRenderer?.domElement?.remove();
   renderer?.dispose();
   renderer?.domElement?.remove();
@@ -1277,6 +1539,14 @@ watch([cameraFov, cameraNear, cameraFar], () => {
   camera.near = cameraNear.value;
   camera.far = cameraFar.value;
   camera.updateProjectionMatrix();
+});
+
+watch(deviceScaleMultiplier, () => {
+  applyDeviceScaleMultiplier();
+});
+
+watch(sceneMode, () => {
+  syncSceneVisibility();
 });
 
 watch([wallColor, wallOpacity], () => {
@@ -1296,17 +1566,19 @@ watch([scanColor, scanSpeed, scanWidth, scanInterval], () => {
   wallUniforms.uScanInterval.value = scanInterval.value;
 });
 
-watch([hoverShellOpacity, hoverShellFeather, hoverShellGlowIntensity], () => {
-  updateHoverShellMaterialUniforms();
-});
+watch(
+  [outlineVisibleEdgeColor, outlineHiddenEdgeColor, outlineEdgeGlow, outlineEdgeThickness, outlineEdgeStrength, outlinePulsePeriod],
+  () => {
+    if (!outlinePass) return;
 
-watch(hoverShellOffsetRatio, () => {
-  rebuildHoverShadowShells();
-});
-
-watch([hoverBloomStrength, hoverBloomRadius, hoverBloomThreshold], () => {
-  updateHoverBloomPass();
-});
+    outlinePass.visibleEdgeColor.set(outlineVisibleEdgeColor.value);
+    outlinePass.hiddenEdgeColor.set(outlineHiddenEdgeColor.value);
+    outlinePass.edgeGlow = outlineEdgeGlow.value;
+    outlinePass.edgeThickness = outlineEdgeThickness.value;
+    outlinePass.edgeStrength = outlineEdgeStrength.value;
+    outlinePass.pulsePeriod = outlinePulsePeriod.value;
+  },
+);
 
 watch(selectedDeviceId, () => {
   if (recordedPathPoints.value.length) {
@@ -1341,12 +1613,18 @@ onBeforeUnmount(disposeScene);
 </script>
 
 <template>
-  <div class="app-shell">
+  <div
+    ref="appShell"
+    class="app-shell"
+  >
     <div
       ref="sceneRoot"
       class="scene-root"
     />
-    <DashboardHud :show-business-panels="showBusinessPanels" />
+    <DashboardHud
+      :show-business-panels="showBusinessPanels"
+      :show-device-hud="!isRecordingPath"
+    />
 
     <button
       class="logout-chip"
@@ -1355,6 +1633,65 @@ onBeforeUnmount(disposeScene);
     >
       退出登录
     </button>
+
+    <button
+      v-if="sceneMode === 'inside'"
+      class="return-campus-chip"
+      type="button"
+      @click="returnToOutsideScene"
+    >
+      返回园区
+    </button>
+
+    <div
+      v-show="showCameraSnapshotPanel"
+      class="camera-snapshot-panel"
+    >
+      <div class="camera-snapshot-panel__header">
+        <span>当前相机参数</span>
+        <strong>F4</strong>
+      </div>
+      <div class="camera-snapshot-panel__group">
+        <div class="camera-snapshot-panel__label">
+          当前位置
+        </div>
+        <div class="camera-snapshot-panel__row">
+          <span>X</span>
+          <code>{{ currentCameraPos[0] }}</code>
+        </div>
+        <div class="camera-snapshot-panel__row">
+          <span>Y</span>
+          <code>{{ currentCameraPos[1] }}</code>
+        </div>
+        <div class="camera-snapshot-panel__row">
+          <span>Z</span>
+          <code>{{ currentCameraPos[2] }}</code>
+        </div>
+      </div>
+      <div class="camera-snapshot-panel__group">
+        <div class="camera-snapshot-panel__label">
+          目标点
+        </div>
+        <div class="camera-snapshot-panel__row">
+          <span>X</span>
+          <code>{{ currentCameraTarget[0] }}</code>
+        </div>
+        <div class="camera-snapshot-panel__row">
+          <span>Y</span>
+          <code>{{ currentCameraTarget[1] }}</code>
+        </div>
+        <div class="camera-snapshot-panel__row">
+          <span>Z</span>
+          <code>{{ currentCameraTarget[2] }}</code>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="scene-transition-overlay"
+      :class="`scene-transition-overlay--${sceneTransitionMode}`"
+      :style="sceneTransitionOverlayStyle"
+    />
 
     <div
       v-show="showRouteRecorderPanel"
@@ -1528,6 +1865,18 @@ onBeforeUnmount(disposeScene);
         </button>
       </div>
 
+      <h3>设备模型</h3>
+      <div class="control-field">
+        <label>设备倍率: {{ deviceScaleMultiplierLabel }}</label>
+        <input
+          v-model.number="deviceScaleMultiplier"
+          type="range"
+          min="0.2"
+          max="10"
+          step="0.05"
+        >
+      </div>
+
       <h3>玻璃材质</h3>
       <div class="control-field">
         <label>透明度: {{ wallOpacityLabel }}</label>
@@ -1598,75 +1947,143 @@ onBeforeUnmount(disposeScene);
         >
       </div>
 
-      <h3>悬浮辉光</h3>
+      <h3>场景切换动画</h3>
       <div class="control-field">
-        <label>外扩比例: {{ hoverShellOffsetRatioLabel }}</label>
+        <label>动画模式</label>
+        <select v-model="sceneTransitionMode">
+          <option
+            v-for="mode in SCENE_TRANSITION_MODES"
+            :key="mode"
+            :value="mode"
+          >
+            {{ mode }}
+          </option>
+        </select>
+      </div>
+      <div class="control-field">
+        <label>总时长: {{ sceneTransitionDurationLabel }}ms</label>
         <input
-          v-model.number="hoverShellOffsetRatio"
+          v-model.number="sceneTransitionDurationMs"
           type="range"
-          min="0.005"
-          max="0.04"
-          step="0.001"
+          min="300"
+          max="2500"
+          step="50"
         >
       </div>
       <div class="control-field">
-        <label>壳体透明度: {{ hoverShellOpacityLabel }}</label>
+        <label>暗场强度: {{ sceneTransitionOverlayIntensityLabel }}</label>
         <input
-          v-model.number="hoverShellOpacity"
+          v-model.number="sceneTransitionOverlayIntensity"
           type="range"
-          min="0.05"
-          max="0.8"
+          min="0"
+          max="1"
           step="0.01"
         >
       </div>
       <div class="control-field">
-        <label>边缘羽化: {{ hoverShellFeatherLabel }}</label>
+        <label>平滑曲线: {{ sceneTransitionEasePowerLabel }}</label>
         <input
-          v-model.number="hoverShellFeather"
-          type="range"
-          min="0.3"
-          max="0.95"
-          step="0.01"
-        >
-      </div>
-      <div class="control-field">
-        <label>发光强度: {{ hoverShellGlowIntensityLabel }}</label>
-        <input
-          v-model.number="hoverShellGlowIntensity"
+          v-model.number="sceneTransitionEasePower"
           type="range"
           min="0.5"
           max="4"
+          step="0.1"
+        >
+      </div>
+      <div class="control-field">
+        <label>推进距离: {{ sceneTransitionPushDistanceLabel }}</label>
+        <input
+          v-model.number="sceneTransitionPushDistance"
+          type="range"
+          min="0"
+          max="30"
+          step="0.5"
+        >
+      </div>
+      <div class="control-field">
+        <label>推进高度: {{ sceneTransitionPushHeightLabel }}</label>
+        <input
+          v-model.number="sceneTransitionPushHeight"
+          type="range"
+          min="0"
+          max="20"
+          step="0.5"
+        >
+      </div>
+      <div class="control-field">
+        <label>扫描宽度: {{ sceneTransitionScanWidthLabel }}</label>
+        <input
+          v-model.number="sceneTransitionScanWidth"
+          type="range"
+          min="0.02"
+          max="0.45"
+          step="0.01"
+        >
+      </div>
+      <div class="control-field">
+        <label>扫描速度: {{ sceneTransitionScanSpeedLabel }}</label>
+        <input
+          v-model.number="sceneTransitionScanSpeed"
+          type="range"
+          min="0.2"
+          max="3"
           step="0.05"
         >
       </div>
-      <div class="control-field">
-        <label>Bloom 强度: {{ hoverBloomStrengthLabel }}</label>
+
+      <h3>悬浮描边</h3>
+      <div class="color-field">
+        <label>可见边缘:</label>
         <input
-          v-model.number="hoverBloomStrength"
-          type="range"
-          min="0"
-          max="2"
-          step="0.01"
+          v-model="outlineVisibleEdgeColor"
+          type="color"
+        >
+      </div>
+      <div class="color-field">
+        <label>遮挡边缘:</label>
+        <input
+          v-model="outlineHiddenEdgeColor"
+          type="color"
         >
       </div>
       <div class="control-field">
-        <label>Bloom 半径: {{ hoverBloomRadiusLabel }}</label>
+        <label>发光强度: {{ outlineEdgeGlowLabel }}</label>
         <input
-          v-model.number="hoverBloomRadius"
+          v-model.number="outlineEdgeGlow"
           type="range"
           min="0"
-          max="1"
-          step="0.01"
+          max="5"
+          step="0.1"
         >
       </div>
       <div class="control-field">
-        <label>Bloom 阈值: {{ hoverBloomThresholdLabel }}</label>
+        <label>边缘厚度: {{ outlineEdgeThicknessLabel }}</label>
         <input
-          v-model.number="hoverBloomThreshold"
+          v-model.number="outlineEdgeThickness"
+          type="range"
+          min="1"
+          max="5"
+          step="0.1"
+        >
+      </div>
+      <div class="control-field">
+        <label>边缘强度: {{ outlineEdgeStrengthLabel }}</label>
+        <input
+          v-model.number="outlineEdgeStrength"
+          type="range"
+          min="1"
+          max="10"
+          step="0.1"
+        >
+      </div>
+      <div class="control-field">
+        <label>脉冲周期: {{ outlinePulsePeriodLabel }}</label>
+        <input
+          v-model.number="outlinePulsePeriod"
           type="range"
           min="0"
-          max="1"
-          step="0.01"
+          max="200"
+          step="1"
         >
       </div>
     </div>
@@ -1684,6 +2101,44 @@ onBeforeUnmount(disposeScene);
   position: relative;
   width: 100%;
   height: 100%;
+}
+
+.scene-transition-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 50% 50%, rgb(32 112 255 / 8%), transparent 42%),
+    linear-gradient(180deg, rgb(1 8 17 / 88%), rgb(1 8 17 / 92%));
+  transition: opacity 80ms linear;
+}
+
+.scene-transition-overlay--fade {
+  background: linear-gradient(180deg, rgb(1 8 17 / 92%), rgb(1 8 17 / 94%));
+}
+
+.scene-transition-overlay--push-fade {
+  background:
+    radial-gradient(circle at 50% 45%, rgb(41 151 255 / 16%), transparent 38%),
+    linear-gradient(180deg, rgb(1 8 17 / 88%), rgb(1 8 17 / 94%));
+}
+
+.scene-transition-overlay--scan {
+  background:
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      transparent calc(var(--transition-scan-position) - (var(--transition-scan-width) * 50%)),
+      rgb(44 168 255 / 45%) var(--transition-scan-position),
+      transparent calc(var(--transition-scan-position) + (var(--transition-scan-width) * 50%)),
+      transparent 100%
+    ),
+    linear-gradient(180deg, rgb(1 8 17 / 84%), rgb(1 8 17 / 90%));
+  box-shadow:
+    inset 0 0 80px rgb(0 136 255 / 10%),
+    inset 0 0 180px rgb(0 0 0 / 42%);
 }
 
 .logout-chip {
@@ -1709,6 +2164,90 @@ onBeforeUnmount(disposeScene);
 .logout-chip:hover {
   border-color: rgb(117 214 255 / 60%);
   color: #ffffff;
+}
+
+.return-campus-chip {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  z-index: 30;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgb(117 191 255 / 32%);
+  border-radius: 999px;
+  color: #dff5ff;
+  background: linear-gradient(180deg, rgb(4 20 39 / 88%), rgb(5 15 30 / 72%));
+  box-shadow:
+    inset 0 0 16px rgb(55 178 255 / 14%),
+    0 0 18px rgb(0 0 0 / 18%);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+
+.return-campus-chip:hover {
+  border-color: rgb(117 214 255 / 60%);
+  color: #ffffff;
+}
+
+.camera-snapshot-panel {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  z-index: 29;
+  width: 210px;
+  padding: 14px;
+  border: 1px solid rgb(40 168 255 / 34%);
+  border-radius: 16px;
+  color: #e5f8ff;
+  background:
+    linear-gradient(135deg, rgb(7 26 46 / 88%), rgb(5 14 27 / 78%)),
+    radial-gradient(circle at 20% 0%, rgb(28 158 255 / 24%), transparent 42%);
+  box-shadow:
+    inset 0 0 24px rgb(28 158 255 / 10%),
+    0 18px 42px rgb(0 0 0 / 28%);
+  backdrop-filter: blur(12px);
+}
+
+.camera-snapshot-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.camera-snapshot-panel__header strong {
+  color: #8fe3ff;
+  font-weight: 600;
+}
+
+.camera-snapshot-panel__group + .camera-snapshot-panel__group {
+  margin-top: 12px;
+}
+
+.camera-snapshot-panel__label {
+  margin-bottom: 6px;
+  color: rgb(143 227 255 / 78%);
+  font-size: 12px;
+}
+
+.camera-snapshot-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.camera-snapshot-panel__row code {
+  color: #ffffff;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
 }
 
 .route-recorder-panel {
@@ -1822,12 +2361,23 @@ onBeforeUnmount(disposeScene);
   right: 20px;
   z-index: 10;
   width: 240px;
+  max-height: calc(100vh - 40px);
   padding: 10px;
+  overflow-y: auto;
   border-radius: 8px;
   color: white;
   background: rgb(0 0 0 / 70%);
   font-family: Arial, sans-serif;
   font-size: 11px;
+}
+
+.control-panel::-webkit-scrollbar {
+  width: 6px;
+}
+
+.control-panel::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(117 191 255 / 32%);
 }
 
 h3 {
@@ -1908,6 +2458,15 @@ input[type="range"] {
     left: 16px;
   }
 
+  .camera-snapshot-panel {
+    top: 88px;
+    left: 16px;
+  }
+
+  .return-campus-chip {
+    left: 16px;
+  }
+
   .logout-chip {
     top: 88px;
     right: 16px;
@@ -1918,6 +2477,19 @@ input[type="range"] {
   .route-recorder-panel {
     right: 16px;
     width: auto;
+  }
+
+  .camera-snapshot-panel {
+    top: 20px;
+    left: 16px;
+    width: 196px;
+  }
+
+  .return-campus-chip {
+    top: 20px;
+    min-height: 34px;
+    padding: 0 14px;
+    font-size: 12px;
   }
 
   .logout-chip {

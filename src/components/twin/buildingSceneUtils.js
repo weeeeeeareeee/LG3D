@@ -5,6 +5,22 @@ export function getLabelAnchorPosition(bounds, labelOffset = 0) {
   return new THREE.Vector3(center.x, bounds.max.y + labelOffset, center.z);
 }
 
+export function collectOutlineMeshes(root) {
+  if (!root) {
+    return [];
+  }
+
+  const meshes = [];
+
+  root.traverse((object) => {
+    if (object.isMesh) {
+      meshes.push(object);
+    }
+  });
+
+  return meshes;
+}
+
 export function getHoverShellOffset(
   bounds,
   {

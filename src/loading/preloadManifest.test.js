@@ -22,11 +22,9 @@ test("PRELOAD_ASSET_URLS includes the public glb models used by the project", ()
   assert.ok(GLB_ASSET_URLS.includes("/door.glb"));
 });
 
-test("PRELOAD_ASSET_URLS includes environment exr and hdr assets", () => {
-  assert.ok(ENVIRONMENT_ASSET_URLS.includes("/daytime.exr"));
-  assert.ok(ENVIRONMENT_ASSET_URLS.includes("/glb/outside/yun.hdr"));
-  assert.ok(PRELOAD_ASSET_URLS.includes("/daytime.exr"));
-  assert.ok(PRELOAD_ASSET_URLS.includes("/glb/outside/yun.hdr"));
+test("PRELOAD_ASSET_URLS includes the hdr environment asset", () => {
+  assert.deepEqual(ENVIRONMENT_ASSET_URLS, ["/yun.hdr"]);
+  assert.ok(PRELOAD_ASSET_URLS.includes("/yun.hdr"));
 });
 
 test("PRELOAD_ASSET_URLS does not contain duplicates", () => {

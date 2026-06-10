@@ -24,6 +24,37 @@ body {
     sans-serif;
 }
 
+button,
+[role="button"],
+a,
+label,
+summary,
+select,
+input[type="button"],
+input[type="checkbox"],
+input[type="color"],
+input[type="file"],
+input[type="radio"],
+input[type="range"],
+input[type="reset"],
+input[type="submit"],
+.el-button,
+.el-radio-button,
+.el-radio-button__inner,
+.el-select,
+.el-select .el-input__wrapper {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+.el-button.is-disabled,
+.el-radio-button.is-disabled,
+.el-radio-button__original-radio:disabled + .el-radio-button__inner {
+  cursor: not-allowed;
+}
+
 body.initial-loader-pending #root {
   opacity: 0;
 }

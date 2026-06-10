@@ -16,10 +16,6 @@ defineProps({
     type: Number,
     default: 48,
   },
-  connector: {
-    type: Number,
-    default: 104,
-  },
 });
 </script>
 
@@ -31,14 +27,12 @@ defineProps({
       '--frame-y': `${y}px`,
       '--frame-w': `${w}px`,
       '--frame-h': `${h}px`,
-      '--connector': `${connector}px`,
     }"
   >
     <span class="focus-frame__corner top-left" />
     <span class="focus-frame__corner top-right" />
     <span class="focus-frame__corner bottom-left" />
     <span class="focus-frame__corner bottom-right" />
-    <span class="focus-frame__connector" />
   </div>
 </template>
 
@@ -85,15 +79,4 @@ defineProps({
   border-width: 0 2px 2px 0;
 }
 
-.focus-frame__connector {
-  position: absolute;
-  top: 10px;
-  left: 14px;
-  width: var(--connector);
-  height: 1px;
-  background: #8fc8ff;
-  box-shadow: 0 0 10px rgb(76 187 255 / 72%);
-  transform: translateX(8px) rotate(-23deg);
-  transform-origin: left center;
-}
 </style>

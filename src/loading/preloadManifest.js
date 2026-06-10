@@ -30,8 +30,7 @@ export const GLB_ASSET_URLS = [
 ];
 
 export const ENVIRONMENT_ASSET_URLS = [
-  "/daytime.exr",
-  "/glb/outside/yun.hdr",
+  "/yun.hdr",
 ];
 
 export const PRELOAD_ASSET_URLS = [

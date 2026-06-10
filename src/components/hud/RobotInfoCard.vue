@@ -44,7 +44,6 @@ const markerStyle = computed(() => resolveRobotCardStyle(
       :y="focusFrame.y"
       :w="focusFrame.w"
       :h="focusFrame.h"
-      :connector="focusFrame.connector"
     />
     <div class="robot-card__content">
       <h2><span />{{ marker.name }}</h2>
@@ -79,7 +78,7 @@ const markerStyle = computed(() => resolveRobotCardStyle(
 .robot-card {
   width: 330px;
   height: 128px;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .robot-card__content {
@@ -157,6 +156,7 @@ const markerStyle = computed(() => resolveRobotCardStyle(
   color: inherit;
   background: transparent;
   cursor: pointer;
+  pointer-events: auto;
 }
 
 .robot-card__pause :deep(.hud-icon-wrap) {

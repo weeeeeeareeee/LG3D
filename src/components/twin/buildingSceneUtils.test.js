@@ -3,9 +3,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 
 import {
-  createExpandedShellGeometry,
-  createHoverShadowLayers,
-  getHoverShellOffset,
+  collectOutlineMeshes,
   getLabelAnchorPosition,
   resolveInteractiveBuildingRoot,
 } from "./buildingSceneUtils.js";
@@ -21,55 +19,28 @@ test("getLabelAnchorPosition places the label above the bounds center", () => {
   assert.deepEqual(anchor.toArray(), [2, 24, 1]);
 });
 
-test("getHoverShellOffset scales with the building size and stays clamped", () => {
-  const bounds = new THREE.Box3(
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(30, 18, 12),
-  );
+test("collectOutlineMeshes returns every mesh under the interactive building root", () => {
+  const root = new THREE.Group();
+  root.userData.buildingId = "building-a";
 
-  const offset = getHoverShellOffset(bounds, {
-    ratio: 0.02,
-    minOffset: 0.35,
-    maxOffset: 1.1,
-  });
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  const nestedGroup = new THREE.Group();
+  const nestedMesh = new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial());
 
-  assert.equal(offset, 0.6);
+  nestedGroup.add(nestedMesh);
+  root.add(shell);
+  root.add(nestedGroup);
+
+  assert.deepEqual(collectOutlineMeshes(root), [shell, nestedMesh]);
 });
 
-test("getHoverShellOffset uses clamp bounds for very small and large buildings", () => {
-  const tinyBounds = new THREE.Box3(
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(2, 3, 1),
-  );
-  const hugeBounds = new THREE.Box3(
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(200, 120, 140),
-  );
+test("collectOutlineMeshes ignores non-mesh descendants and missing roots", () => {
+  const root = new THREE.Group();
+  root.userData.buildingId = "building-b";
+  root.add(new THREE.Group());
 
-  assert.equal(getHoverShellOffset(tinyBounds), 0.35);
-  assert.equal(getHoverShellOffset(hugeBounds), 1.1);
-});
-
-test("createHoverShadowLayers returns the document-aligned single-shell glow setup", () => {
-  const layers = createHoverShadowLayers();
-
-  assert.equal(layers.length, 1);
-  assert.equal(layers[0].color, "#0a46ff");
-  assert.equal(layers[0].offsetScale, 1);
-  assert.equal(layers[0].opacity < 0.4, true);
-  assert.equal(layers[0].feather < 0.8, true);
-  assert.equal(layers[0].glowIntensity <= 2.2, true);
-});
-
-test("createExpandedShellGeometry offsets vertices outward along their normals", () => {
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0], 3));
-
-  const expanded = createExpandedShellGeometry(geometry, 0.5);
-  const position = expanded.getAttribute("position");
-
-  assert.deepEqual(Array.from(position.array), [0, 0.5, 0]);
+  assert.deepEqual(collectOutlineMeshes(root), []);
+  assert.deepEqual(collectOutlineMeshes(null), []);
 });
 
 test("resolveInteractiveBuildingRoot walks up parents until it finds building metadata", () => {

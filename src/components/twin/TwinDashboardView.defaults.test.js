@@ -7,14 +7,27 @@ const twinDashboardViewSource = readFileSync(
   "utf8",
 );
 
-test("TwinDashboardView uses the requested hover glow default values", () => {
-  assert.match(twinDashboardViewSource, /const hoverShellOffsetRatio = ref\(0\.02\);/);
-  assert.match(twinDashboardViewSource, /const hoverShellOpacity = ref\(0\.1\);/);
-  assert.match(twinDashboardViewSource, /const hoverShellFeather = ref\(0\.6\);/);
-  assert.match(twinDashboardViewSource, /const hoverShellGlowIntensity = ref\(0\.8\);/);
-  assert.match(twinDashboardViewSource, /const hoverBloomStrength = ref\(0\.2\);/);
-  assert.match(twinDashboardViewSource, /const hoverBloomRadius = ref\(0\.2\);/);
-  assert.match(twinDashboardViewSource, /const hoverBloomThreshold = ref\(0\.2\);/);
+test("TwinDashboardView uses OutlinePass hover defaults instead of shell bloom defaults", () => {
+  assert.match(twinDashboardViewSource, /import \{ OutlinePass \} from "three\/addons\/postprocessing\/OutlinePass\.js";/);
+  assert.match(twinDashboardViewSource, /const outlineVisibleEdgeColor = ref\("#4d57fd"\);/);
+  assert.match(twinDashboardViewSource, /const outlineHiddenEdgeColor = ref\("#8a90f3"\);/);
+  assert.match(twinDashboardViewSource, /const outlineEdgeGlow = ref\(2\);/);
+  assert.match(twinDashboardViewSource, /const outlineEdgeThickness = ref\(1\);/);
+  assert.match(twinDashboardViewSource, /const outlineEdgeStrength = ref\(4\);/);
+  assert.match(twinDashboardViewSource, /const outlinePulsePeriod = ref\(100\);/);
+  assert.doesNotMatch(twinDashboardViewSource, /hoverShellOffsetRatio/);
+  assert.doesNotMatch(twinDashboardViewSource, /UnrealBloomPass/);
+});
+
+test("TwinDashboardView renders through EffectComposer and clears outline hover on pointer leave", () => {
+  assert.match(twinDashboardViewSource, /effectComposer\.render\(\)/);
+  assert.match(twinDashboardViewSource, /outlinePass\.selectedObjects = \[\]/);
+  assert.doesNotMatch(twinDashboardViewSource, /renderSceneWithHoverBloom/);
+});
+
+test("TwinDashboardView keeps a final OutputPass so environment lighting remains tone-mapped", () => {
+  assert.match(twinDashboardViewSource, /import \{ OutputPass \} from "three\/addons\/postprocessing\/OutputPass\.js";/);
+  assert.match(twinDashboardViewSource, /effectComposer\.addPass\(new OutputPass\(\)\);/);
 });
 
 test("TwinDashboardView only lerps the camera target when following a selected device", () => {
@@ -60,6 +73,7 @@ test("TwinDashboardView toggles panels with function keys instead of visible tog
   assert.match(twinDashboardViewSource, /F1: showBusinessPanels/);
   assert.match(twinDashboardViewSource, /F2: showModelControls/);
   assert.match(twinDashboardViewSource, /F3: showRouteRecorderPanel/);
+  assert.match(twinDashboardViewSource, /F4: showCameraSnapshotPanel/);
   assert.match(twinDashboardViewSource, /window\.addEventListener\("keydown", handlePanelShortcut\)/);
   assert.match(twinDashboardViewSource, /v-show="showRouteRecorderPanel"/);
   assert.doesNotMatch(twinDashboardViewSource, /显示业务看板/);
@@ -71,6 +85,7 @@ test("TwinDashboardView defaults to only showing business panels", () => {
   assert.match(twinDashboardViewSource, /const showBusinessPanels = ref\(true\);/);
   assert.match(twinDashboardViewSource, /const showModelControls = ref\(false\);/);
   assert.match(twinDashboardViewSource, /const showRouteRecorderPanel = ref\(false\);/);
+  assert.match(twinDashboardViewSource, /const showCameraSnapshotPanel = ref\(false\);/);
 });
 
 test("TwinDashboardView pauses device lookat while route recording is active", () => {
@@ -79,9 +94,129 @@ test("TwinDashboardView pauses device lookat while route recording is active", (
   assert.match(twinDashboardViewSource, /if \(isRecordingPath\.value\) \{\s+pauseDeviceLookAt\(\);/);
 });
 
+test("TwinDashboardView hides the selected device HUD while route recording", () => {
+  assert.match(twinDashboardViewSource, /:show-device-hud="!isRecordingPath"/);
+});
+
 test("TwinDashboardView can test run recorded paths with optional loop mode", () => {
   assert.match(twinDashboardViewSource, /const isRecordedPathClosed = ref\(false\);/);
   assert.match(twinDashboardViewSource, /function runRecordedPathPreview\(\)/);
   assert.match(twinDashboardViewSource, /instance\.pathMotion = createDevicePathMotion\(createRecordedPathDraft\(\)\)/);
   assert.match(twinDashboardViewSource, /closed: isRecordedPathClosed\.value/);
+});
+
+test("TwinDashboardView exposes a multiplier for all device model scales", () => {
+  assert.match(twinDashboardViewSource, /const deviceScaleMultiplier = ref\(1\);/);
+  assert.match(twinDashboardViewSource, /设备倍率/);
+  assert.match(twinDashboardViewSource, /min="0\.2"[\s\S]*max="10"[\s\S]*step="0\.05"/);
+  assert.match(twinDashboardViewSource, /function resolveDeviceDisplayScale\(baseScale\)/);
+  assert.match(twinDashboardViewSource, /baseScale: entry\.scale/);
+  assert.match(twinDashboardViewSource, /watch\(deviceScaleMultiplier/);
+  assert.doesNotMatch(twinDashboardViewSource, /deviceType === "robot"/);
+});
+
+test("TwinDashboardView uses yun hdr as the environment texture", () => {
+  assert.match(twinDashboardViewSource, /environmentPreloadStore\.preload\("\/yun\.hdr"\)/);
+  assert.doesNotMatch(twinDashboardViewSource, /daytime\.exr/);
+});
+
+test("TwinDashboardView allows the model control panel to scroll", () => {
+  assert.match(twinDashboardViewSource, /max-height: calc\(100vh - 40px\);/);
+  assert.match(twinDashboardViewSource, /overflow-y: auto;/);
+});
+
+test("TwinDashboardView lets clicking a scene device mirror the device list selection", () => {
+  assert.match(twinDashboardViewSource, /ref="appShell"/);
+  assert.match(twinDashboardViewSource, /appShell\.value\?\.addEventListener\("pointerdown", handleScenePointerDown, pathRecordingPointerOptions\)/);
+  assert.match(twinDashboardViewSource, /appShell\.value\?\.removeEventListener\("pointerdown", handleScenePointerDown, pathRecordingPointerOptions\)/);
+  assert.match(twinDashboardViewSource, /function shouldIgnoreScenePointerEvent\(event\)/);
+  assert.match(twinDashboardViewSource, /\.hud-panel/);
+  assert.doesNotMatch(twinDashboardViewSource, /\.robot-card/);
+  assert.match(twinDashboardViewSource, /\.route-recorder-panel/);
+  assert.match(twinDashboardViewSource, /\.control-panel/);
+  assert.match(twinDashboardViewSource, /function findDeviceIdFromEvent\(event\)/);
+  assert.match(twinDashboardViewSource, /raycaster\.intersectObjects\(\s*\[\.\.\.deviceSceneInstances\.values\(\)\]\.map\(\(instance\) => instance\.model\),\s*true,\s*\)/);
+  assert.match(twinDashboardViewSource, /function toggleDeviceSelection\(deviceId\)/);
+  assert.match(twinDashboardViewSource, /clearSelectedDevice\(\)/);
+  assert.match(twinDashboardViewSource, /selectDevice\(deviceId\)/);
+  assert.match(twinDashboardViewSource, /if \(!isRecordingPath\.value\) \{/);
+});
+
+test("TwinDashboardView shows a hand cursor over clickable scene objects", () => {
+  assert.match(twinDashboardViewSource, /function setSceneCursor\(cursor\)/);
+  assert.match(twinDashboardViewSource, /renderer\.domElement\.style\.cursor = cursor/);
+  assert.match(twinDashboardViewSource, /const deviceId = findDeviceIdFromEvent\(event\)/);
+  assert.match(twinDashboardViewSource, /updateSceneCursor\(deviceId \|\| buildingId \? "pointer" : ""\)/);
+  assert.match(twinDashboardViewSource, /updateSceneCursor\("crosshair"\)/);
+});
+
+test("TwinDashboardView can switch between outside and prisonhouse inside scenes", () => {
+  assert.match(twinDashboardViewSource, /const sceneMode = ref\("outside"\);/);
+  assert.match(twinDashboardViewSource, /const INSIDE_PRISONHOUSE_URL = "\/glb\/inside\/prisonhouse\.glb";/);
+  assert.match(twinDashboardViewSource, /const insideSceneGroup = new THREE\.Group\(\);/);
+  assert.match(twinDashboardViewSource, /let insideSceneModel = null;/);
+  assert.match(twinDashboardViewSource, /function ensureInsideSceneLoaded\(\)/);
+});
+
+test("TwinDashboardView enters the prisonhouse scene from building clicks and exposes a return action", () => {
+  assert.match(twinDashboardViewSource, /async function enterInsideScene\(buildingId\)/);
+  assert.match(twinDashboardViewSource, /function returnToOutsideScene\(\)/);
+  assert.match(twinDashboardViewSource, /loadModel\(INSIDE_PRISONHOUSE_URL/);
+  assert.match(twinDashboardViewSource, /const buildingId = findBuildingIdFromEvent\(event\);/);
+  assert.match(twinDashboardViewSource, /await enterInsideScene\(buildingId\);/);
+  assert.match(twinDashboardViewSource, /返回园区/);
+  assert.match(twinDashboardViewSource, /@click="returnToOutsideScene"/);
+});
+
+test("TwinDashboardView disables outdoor hover and selection while inside the prisonhouse scene", () => {
+  assert.match(twinDashboardViewSource, /if \(sceneMode\.value !== "outside"\) return null;/);
+  assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside"\) \{\s+hoveredBuildingId\.value = null;\s+clearHoveredOutlineObjects\(\);\s+updateSceneCursor\(""\);\s+return;\s+\}/);
+  assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside" \|\| isSceneTransitionActive\.value\) \{\s+return;\s+\}/);
+  assert.match(twinDashboardViewSource, /outsideSceneGroup\.visible = isOutside;/);
+  assert.match(twinDashboardViewSource, /deviceSceneGroup\.visible = isOutside;/);
+  assert.match(twinDashboardViewSource, /insideSceneGroup\.visible = !isOutside;/);
+});
+
+test("TwinDashboardView exposes configurable scene transition modes and parameters", () => {
+  assert.match(twinDashboardViewSource, /const SCENE_TRANSITION_MODES = \["push-fade", "fade", "scan"\];/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionMode = ref\("push-fade"\);/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionDurationMs = ref\(/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionOverlayIntensity = ref\(/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionPushDistance = ref\(/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionScanWidth = ref\(/);
+  assert.match(twinDashboardViewSource, /const isSceneTransitionActive = ref\(false\);/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionProgress = ref\(0\);/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionTargetMode = ref\(null\);/);
+  assert.match(twinDashboardViewSource, /const sceneTransitionOverlayStyle = computed\(\(\) =>/);
+});
+
+test("TwinDashboardView routes entering and leaving scenes through one transition engine", () => {
+  assert.match(twinDashboardViewSource, /async function runSceneTransition\(targetMode, options = \{\}\)/);
+  assert.match(twinDashboardViewSource, /await runSceneTransition\("inside", \{ buildingId \}\);/);
+  assert.match(twinDashboardViewSource, /await runSceneTransition\("outside"\);/);
+  assert.match(twinDashboardViewSource, /if \(sceneTransitionProgress\.value >= 0\.5 && !sceneTransitionState\.switchApplied\)/);
+  assert.match(twinDashboardViewSource, /sceneMode\.value = targetMode;/);
+});
+
+test("TwinDashboardView renders transition controls and an animated overlay", () => {
+  assert.match(twinDashboardViewSource, /<h3>场景切换动画<\/h3>/);
+  assert.match(twinDashboardViewSource, /v-model="sceneTransitionMode"/);
+  assert.match(twinDashboardViewSource, /推进距离/);
+  assert.match(twinDashboardViewSource, /扫描宽度/);
+  assert.match(twinDashboardViewSource, /暗场强度/);
+  assert.match(twinDashboardViewSource, /class="scene-transition-overlay"/);
+  assert.match(twinDashboardViewSource, /:class="`scene-transition-overlay--\$\{sceneTransitionMode\}`"/);
+  assert.match(twinDashboardViewSource, /:style="sceneTransitionOverlayStyle"/);
+  assert.match(twinDashboardViewSource, /scene-transition-overlay--scan/);
+});
+
+test("TwinDashboardView exposes a read-only current camera snapshot panel", () => {
+  assert.match(twinDashboardViewSource, /const currentCameraPos = ref\(\[0, 0, 0\]\);/);
+  assert.match(twinDashboardViewSource, /const currentCameraTarget = ref\(\[0, 0, 0\]\);/);
+  assert.match(twinDashboardViewSource, /function syncCurrentCameraSnapshot\(\)/);
+  assert.match(twinDashboardViewSource, /当前相机参数/);
+  assert.match(twinDashboardViewSource, /v-show="showCameraSnapshotPanel"/);
+  assert.match(twinDashboardViewSource, /camera-snapshot-panel/);
+  assert.match(twinDashboardViewSource, /当前位置/);
+  assert.match(twinDashboardViewSource, /目标点/);
 });
