@@ -49,7 +49,11 @@ defineProps({
   background:
     linear-gradient(135deg, rgb(35 92 121 / 46%), rgb(13 27 33 / 52%) 42%, rgb(8 34 24 / 46%)),
     rgb(4 16 22 / 34%);
-  box-shadow: inset 0 0 24px rgb(83 202 255 / 11%), 0 12px 34px rgb(0 0 0 / 22%);
+  box-shadow:
+    inset 0 0 24px rgb(83 202 255 / 11%),
+    0 0 34px 8px rgb(0 0 0 / 36%),
+    0 0 92px 24px rgb(0 0 0 / 30%),
+    0 24px 72px rgb(0 0 0 / 38%);
   backdrop-filter: blur(5px);
 }
 

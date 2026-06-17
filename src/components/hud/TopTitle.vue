@@ -15,14 +15,29 @@
   width: min(100vw, 1600px);
   height: 73px;
   transform: translateX(-50%);
+  isolation: isolate;
   pointer-events: none;
+}
+
+.platform-title::before {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   background-image: url("/lanhu/header-frame.png");
   background-repeat: no-repeat;
   background-position: top center;
   background-size: 100% 73px;
+  content: "";
+  filter:
+    drop-shadow(0 0 42px rgb(0 0 0 / 86%))
+    drop-shadow(0 24px 86px rgb(0 0 0 / 76%))
+    drop-shadow(0 56px 168px rgb(0 0 0 / 62%));
+  pointer-events: none;
 }
 
 .platform-title h1 {
+  position: relative;
+  z-index: 1;
   margin: 14px 0 0;
   color: transparent;
   background: linear-gradient(180deg, #ffffff 12%, #6bf9ff 52%, #2dd9ff 100%);
