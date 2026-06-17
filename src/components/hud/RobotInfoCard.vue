@@ -4,7 +4,7 @@ import FocusFrame from "./FocusFrame.vue";
 import HudIcon from "./HudIcon.vue";
 import { deviceActionIcons, hudIcons } from "./hudIcons";
 import {
-  pauseDevice,
+  pauseDeviceAction,
   selectedDevice,
   selectedDeviceFocusFrame,
   selectedDeviceScreenPosition,
@@ -52,21 +52,27 @@ const markerStyle = computed(() => resolveRobotCardStyle(
         <span :style="{ width: `${marker.progress}%` }" />
       </div>
       <div class="robot-card__actions">
-        <HudIcon
+        <span
           v-for="action in deviceActionIcons"
           :key="action.label"
-          :src="action.src"
-          :label="action.label"
-        />
-        <button
-          class="robot-card__pause"
-          type="button"
-          aria-label="暂停任务"
-          @click="pauseDevice(marker.id)"
+          class="robot-card__action-icon"
+          :class="{ network: action.src === hudIcons.actionSignal }"
         >
           <HudIcon
-            :src="hudIcons.actionPause"
-            label="暂停任务"
+            :src="action.src"
+            :label="action.label"
+          />
+        </span>
+        <button
+          class="robot-card__pause"
+          :class="{ 'is-paused': marker.actionPaused }"
+          type="button"
+          :aria-label="marker.actionPaused ? '恢复任务' : '暂停任务'"
+          @click="pauseDeviceAction(marker.id)"
+        >
+          <HudIcon
+            :src="marker.actionPaused ? hudIcons.actionPlay : hudIcons.actionPause"
+            :label="marker.actionPaused ? '恢复任务' : '暂停任务'"
           />
         </button>
       </div>
@@ -145,6 +151,25 @@ const markerStyle = computed(() => resolveRobotCardStyle(
   opacity: 0.86;
 }
 
+.robot-card__action-icon {
+  display: inline-grid;
+  place-items: center;
+}
+
+.robot-card__action-icon.network :deep(.hud-icon) {
+  opacity: 1;
+  filter:
+    brightness(0)
+    saturate(100%)
+    invert(71%)
+    sepia(75%)
+    saturate(560%)
+    hue-rotate(73deg)
+    brightness(96%)
+    contrast(92%)
+    drop-shadow(0 0 6px rgb(48 212 84 / 58%));
+}
+
 .robot-card__pause {
   display: grid;
   place-items: center;
@@ -166,6 +191,16 @@ const markerStyle = computed(() => resolveRobotCardStyle(
 
 .robot-card__pause :deep(.hud-icon) {
   opacity: 0.92;
+}
+
+.robot-card__pause.is-paused {
+  background: rgb(47 157 255 / 14%);
+  box-shadow: 0 0 10px rgb(47 157 255 / 28%);
+}
+
+.robot-card__pause.is-paused :deep(.hud-icon) {
+  opacity: 1;
+  filter: drop-shadow(0 0 7px rgb(72 190 255 / 76%));
 }
 
 </style>

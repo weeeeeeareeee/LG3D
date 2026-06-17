@@ -8,6 +8,7 @@ import {
   appendRecordedPathPoint,
   clearRecordedPathPoints,
   finalizeRecordedPath,
+  normalizeRecordedPathActions,
   resolveRecordedPathHeight,
   resolveRecordedPathPreviewPoints,
   undoRecordedPathPoint,
@@ -97,5 +98,48 @@ test("finalizeRecordedPath can generate a closed loop", () => {
       [10, GROUND_PATH_HEIGHT, 2],
     ], null, { closed: true }).closed,
     true,
+  );
+});
+
+test("normalizeRecordedPathActions keeps supported turn and pause actions", () => {
+  assert.deepEqual(
+    normalizeRecordedPathActions([
+      { type: "turn", pointIndex: "1", angle: "90" },
+      { type: "pause", pointIndex: 2, durationSeconds: "3.5" },
+      { type: "pause", pointIndex: 3, durationSeconds: 0 },
+      { type: "unsupported", pointIndex: 0 },
+    ]),
+    [
+      { type: "turn", pointIndex: 1, angle: 90 },
+      { type: "pause", pointIndex: 2, durationSeconds: 3.5 },
+    ],
+  );
+});
+
+test("finalizeRecordedPath includes normalized robot actions when provided", () => {
+  assert.deepEqual(
+    finalizeRecordedPath([
+      [0, GROUND_PATH_HEIGHT, 0],
+      [10, GROUND_PATH_HEIGHT, 2],
+    ], null, {
+      closed: true,
+      actions: [
+        { type: "turn", pointIndex: 0, angle: -45 },
+        { type: "pause", pointIndex: 1, durationSeconds: 2 },
+      ],
+    }),
+    {
+      points: [
+        [0, GROUND_PATH_HEIGHT, 0],
+        [10, GROUND_PATH_HEIGHT, 2],
+      ],
+      closed: true,
+      speed: 2.4,
+      tubeRadius: 0.18,
+      actions: [
+        { type: "turn", pointIndex: 0, angle: -45 },
+        { type: "pause", pointIndex: 1, durationSeconds: 2 },
+      ],
+    },
   );
 });

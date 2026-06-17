@@ -7,6 +7,11 @@ const twinDashboardViewSource = readFileSync(
   "utf8",
 );
 
+test("TwinDashboardView labels outside buildings as prison zones", () => {
+  assert.match(twinDashboardViewSource, /label: "监区"/);
+  assert.doesNotMatch(twinDashboardViewSource, /展览馆/);
+});
+
 test("TwinDashboardView uses OutlinePass hover defaults instead of shell bloom defaults", () => {
   assert.match(twinDashboardViewSource, /import \{ OutlinePass \} from "three\/addons\/postprocessing\/OutlinePass\.js";/);
   assert.match(twinDashboardViewSource, /const outlineVisibleEdgeColor = ref\("#4d57fd"\);/);
@@ -260,6 +265,10 @@ test("TwinDashboardView shows a hand cursor over clickable scene objects", () =>
   assert.match(twinDashboardViewSource, /updateSceneCursor\("crosshair"\)/);
 });
 
+test("TwinDashboardView shows a hand cursor over the prison room device", () => {
+  assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside"\) \{\s+hoveredBuildingId\.value = null;\s+clearHoveredOutlineObjects\(\);\s+const deviceId = findDeviceIdFromEvent\(event\);\s+updateSceneCursor\(deviceId \? "pointer" : ""\);\s+return;\s+\}/);
+});
+
 test("TwinDashboardView can switch between outside and prisonhouse inside scenes", () => {
   assert.match(twinDashboardViewSource, /const sceneMode = ref\("outside"\);/);
   assert.match(twinDashboardViewSource, /const INSIDE_PRISONHOUSE_URL = "\/glb\/inside\/prisonhouse\.glb";/);
@@ -323,7 +332,7 @@ test("TwinDashboardView transitions between outside and inside with consistent f
 
 test("TwinDashboardView disables outdoor hover and selection while inside the prisonhouse scene", () => {
   assert.match(twinDashboardViewSource, /if \(sceneMode\.value !== "outside"\) return null;/);
-  assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside"\) \{\s+hoveredBuildingId\.value = null;\s+clearHoveredOutlineObjects\(\);\s+updateSceneCursor\(""\);\s+return;\s+\}/);
+  assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside"\) \{\s+hoveredBuildingId\.value = null;\s+clearHoveredOutlineObjects\(\);\s+const deviceId = findDeviceIdFromEvent\(event\);\s+updateSceneCursor\(deviceId \? "pointer" : ""\);\s+return;\s+\}/);
   assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside"\) \{\s+return;\s+\}/);
   assert.match(twinDashboardViewSource, /outsideSceneGroup\.visible = isOutside;/);
   assert.match(twinDashboardViewSource, /deviceSceneGroup\.visible = isOutside;/);

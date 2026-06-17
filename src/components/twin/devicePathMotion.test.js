@@ -52,3 +52,26 @@ test("createDevicePathMotion samples a new position and forward tangent from pro
   assert.equal(sample.tangent.isVector3, true);
   assert.ok(sample.tangent.length() > 0);
 });
+
+test("createDevicePathMotion exposes normalized actions in route order", () => {
+  const motion = createDevicePathMotion({
+    points: [
+      [0, 0, 0],
+      [10, 0, 0],
+      [20, 0, 0],
+    ],
+    closed: false,
+    speed: 2,
+    actions: [
+      { type: "pause", pointIndex: 1, durationSeconds: 2 },
+      { type: "turn", pointIndex: 1, angle: 90 },
+      { type: "pause", pointIndex: 2, durationSeconds: 1 },
+    ],
+  });
+
+  assert.deepEqual(motion.actions, [
+    { type: "pause", pointIndex: 1, durationSeconds: 2, order: 0, progress: 0.5 },
+    { type: "turn", pointIndex: 1, angle: 90, order: 1, progress: 0.5 },
+    { type: "pause", pointIndex: 2, durationSeconds: 1, order: 2, progress: 1 },
+  ]);
+});

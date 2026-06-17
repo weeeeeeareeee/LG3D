@@ -41,3 +41,7 @@ test("DashboardHud forwards scene selector changes to the 3D scene", () => {
   assert.match(dashboardHudSource, /:disabled="props\.sceneTransitioning"/);
   assert.match(dashboardHudSource, /@scene-change="emit\('scene-change', \$event\)"/);
 });
+
+test("DashboardHud passes the current scene to the device list", () => {
+  assert.match(dashboardHudSource, /<DeviceList :scene-mode="props\.sceneMode" \/>/);
+});

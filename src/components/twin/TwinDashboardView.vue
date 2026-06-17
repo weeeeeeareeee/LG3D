@@ -112,14 +112,14 @@ const OUTSIDE_BASE_MODEL_URLS = [
   "/glb/outside/langezi.glb",
 ];
 const BUILDING_DEFS = [
-  { id: "building-a", url: "/glb/outside/building-a.glb", label: "展览馆", labelOffset: 6.5 },
-  { id: "building-b", url: "/glb/outside/building-b.glb", label: "展览馆", labelOffset: 6.5 },
-  { id: "building-c", url: "/glb/outside/building-c.glb", label: "展览馆", labelOffset: 6.5 },
-  { id: "building-d", url: "/glb/outside/building-d.glb", label: "展览馆", labelOffset: 6.5 },
-  { id: "building-e", url: "/glb/outside/building-e.glb", label: "展览馆", labelOffset: 6.5 },
-  { id: "building-f", url: "/glb/outside/building-f.glb", label: "展览馆", labelOffset: 6.5 },
-  { id: "building-g", url: "/glb/outside/building-g.glb", label: "展览馆", labelOffset: 6.5 },
-  { id: "building-h", url: "/glb/outside/building-h.glb", label: "展览馆", labelOffset: 6.5 },
+  { id: "building-a", url: "/glb/outside/building-a.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-b", url: "/glb/outside/building-b.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-c", url: "/glb/outside/building-c.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-d", url: "/glb/outside/building-d.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-e", url: "/glb/outside/building-e.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-f", url: "/glb/outside/building-f.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-g", url: "/glb/outside/building-g.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-h", url: "/glb/outside/building-h.glb", label: "监区", labelOffset: 6.5 },
 ];
 const outlineVisibleEdgeColor = ref("#4d57fd");
 const outlineHiddenEdgeColor = ref("#8a90f3");
@@ -2035,7 +2035,8 @@ function handlePointerMove(event) {
   if (sceneMode.value === "inside") {
     hoveredBuildingId.value = null;
     clearHoveredOutlineObjects();
-    updateSceneCursor("");
+    const deviceId = findDeviceIdFromEvent(event);
+    updateSceneCursor(deviceId ? "pointer" : "");
     return;
   }
 
@@ -2255,6 +2256,11 @@ function animate() {
   }
 
   forEachSceneDeviceInstance((instance) => {
+    const device = onlineDevices.value.find((item) => item.id === instance.deviceId);
+    if (device?.actionPaused) {
+      return;
+    }
+
     instance.animationMixer?.update(deltaSeconds);
 
     if (!instance.pathMotion) {

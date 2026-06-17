@@ -6,7 +6,7 @@ export const hudIcons = {
   actionSpeak: "/lanhu/original-action-broadcast.png",
   actionRecord: "/lanhu/original-action-record.png",
   actionLocation: "/lanhu/original-action-location.png",
-  actionSignal: "/lanhu/original-action-wifi.png",
+  actionSignal: "/lanhu/action-wifi.png",
   actionPause: "/lanhu/original-action-pause.png",
   actionPlay: "/lanhu/original-action-play.png",
   actionPower: "/lanhu/original-action-power.png",

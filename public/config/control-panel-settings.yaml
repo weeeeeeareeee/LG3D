@@ -7,7 +7,7 @@ camera:
   near: 0.1
   far: 1000
 device:
-  robotScaleMultiplier: 5
+  robotScaleMultiplier: 3.5
   dogScaleMultiplier: 1
   uavScaleMultiplier: 1
 material:

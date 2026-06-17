@@ -73,7 +73,7 @@ const centerInsetStyle = computed(() => ({
           @scene-change="emit('scene-change', $event)"
         />
         <TaskList />
-        <DeviceList />
+        <DeviceList :scene-mode="props.sceneMode" />
       </aside>
     </div>
   </div>
@@ -110,7 +110,6 @@ const centerInsetStyle = computed(() => ({
   box-sizing: border-box;
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 0 200px rgb(0 0 0 / 50%));
 }
 
 .dashboard-hud__top {

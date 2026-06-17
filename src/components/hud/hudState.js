@@ -4,6 +4,7 @@ import {
   watchEffect,
 } from "vue";
 import dashboardData from "./dashboardData.js";
+import { normalizeRecordedPathActions } from "../twin/devicePathRecording.js";
 
 export const DEVICE_SCENE_PATH_STORAGE_KEY = "twin.deviceScenePaths.v1";
 
@@ -12,17 +13,25 @@ function cloneScenePath(path) {
     return null;
   }
 
-  return {
+  const nextPath = {
     points: path.points.map((point) => [...point]),
     closed: path.closed,
     speed: path.speed,
     tubeRadius: path.tubeRadius,
   };
+
+  const actions = normalizeRecordedPathActions(path.actions);
+  if (actions.length) {
+    nextPath.actions = actions;
+  }
+
+  return nextPath;
 }
 
 function cloneDevice(device) {
   return {
     ...device,
+    actionPaused: device.actionPaused ?? device.state === "pause",
     marker: device.marker ? {
       ...device.marker,
       position: { ...device.marker.position },
@@ -40,7 +49,11 @@ function cloneDevice(device) {
 }
 
 export function getOnlineDevices(devices) {
-  return devices.filter((device) => device.state === "run");
+  return devices.filter((device) => isDeviceOnline(device));
+}
+
+export function isDeviceOnline(device) {
+  return device?.state !== "shutdown" && device?.state !== "offline" && device?.state !== "off";
 }
 
 export function resolveSelectedDeviceId(devices, currentId = null) {
@@ -159,10 +172,17 @@ export function createHudDeviceState(initialDevices) {
     selectedDeviceId.value = null;
   }
 
-  function pauseDevice(deviceId) {
+  function pauseDeviceAction(deviceId) {
     const device = devices.value.find((item) => item.id === deviceId);
     if (!device) return;
-    device.state = "pause";
+    device.actionPaused = !device.actionPaused;
+  }
+
+  function shutdownDevice(deviceId) {
+    const device = devices.value.find((item) => item.id === deviceId);
+    if (!device) return;
+    device.state = "shutdown";
+    device.actionPaused = false;
   }
 
   function setSelectedDeviceScreenPosition(position) {
@@ -197,7 +217,8 @@ export function createHudDeviceState(initialDevices) {
     selectedDeviceFocusFrame,
     selectDevice,
     clearSelectedDevice,
-    pauseDevice,
+    pauseDeviceAction,
+    shutdownDevice,
     setSelectedDeviceScreenPosition,
     setSelectedDeviceFocusFrame,
     updateDeviceScenePath,
@@ -216,7 +237,8 @@ export const selectedDeviceScreenPosition = hudDeviceState.selectedDeviceScreenP
 export const selectedDeviceFocusFrame = hudDeviceState.selectedDeviceFocusFrame;
 export const selectDevice = hudDeviceState.selectDevice;
 export const clearSelectedDevice = hudDeviceState.clearSelectedDevice;
-export const pauseDevice = hudDeviceState.pauseDevice;
+export const pauseDeviceAction = hudDeviceState.pauseDeviceAction;
+export const shutdownDevice = hudDeviceState.shutdownDevice;
 export const setSelectedDeviceScreenPosition = hudDeviceState.setSelectedDeviceScreenPosition;
 export const setSelectedDeviceFocusFrame = hudDeviceState.setSelectedDeviceFocusFrame;
 export const updateDeviceScenePath = hudDeviceState.updateDeviceScenePath;

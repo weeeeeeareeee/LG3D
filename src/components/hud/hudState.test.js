@@ -8,6 +8,7 @@ import {
   applyStoredDeviceScenePaths,
   createHudDeviceState,
   getOnlineDevices,
+  isDeviceOnline,
   readStoredDeviceScenePaths,
   resolveSelectedDeviceId,
   saveDeviceScenePathToStorage,
@@ -18,6 +19,7 @@ const sampleDevices = [
   { id: "device-1", name: "Robot-124", type: "robot", state: "run" },
   { id: "device-2", name: "Dogbot-124", type: "dog", state: "pause" },
   { id: "device-3", name: "UAV-124", type: "uav", state: "run" },
+  { id: "device-4", name: "Robot-125", type: "robot", state: "shutdown" },
 ];
 
 function createMemoryStorage(initialEntries = {}) {
@@ -33,17 +35,26 @@ function createMemoryStorage(initialEntries = {}) {
   };
 }
 
-test("getOnlineDevices keeps only run devices", () => {
+test("getOnlineDevices keeps paused devices online and hides shutdown devices", () => {
   assert.deepEqual(
     getOnlineDevices(sampleDevices).map((device) => device.id),
-    ["device-1", "device-3"],
+    ["device-1", "device-2", "device-3"],
   );
 });
 
 test("resolveSelectedDeviceId keeps the current online selection and falls back to the first online device", () => {
   assert.equal(resolveSelectedDeviceId(sampleDevices, "device-3"), "device-3");
-  assert.equal(resolveSelectedDeviceId(sampleDevices, "device-2"), "device-1");
-  assert.equal(resolveSelectedDeviceId([{ id: "device-4", state: "pause" }], "device-4"), null);
+  assert.equal(resolveSelectedDeviceId(sampleDevices, "device-2"), "device-2");
+  assert.equal(resolveSelectedDeviceId(sampleDevices, "device-4"), "device-1");
+  assert.equal(resolveSelectedDeviceId([{ id: "device-5", state: "shutdown" }], "device-5"), null);
+});
+
+test("isDeviceOnline treats only shutdown/offline states as unavailable", () => {
+  assert.equal(isDeviceOnline({ state: "run" }), true);
+  assert.equal(isDeviceOnline({ state: "pause" }), true);
+  assert.equal(isDeviceOnline({ state: "shutdown" }), false);
+  assert.equal(isDeviceOnline({ state: "offline" }), false);
+  assert.equal(isDeviceOnline({ state: "off" }), false);
 });
 
 test("createHudDeviceState defaults to no selected device and can switch selection", async () => {
@@ -60,17 +71,39 @@ test("createHudDeviceState defaults to no selected device and can switch selecti
   assert.equal(state.selectedDevice.value?.id, "device-3");
 });
 
-test("createHudDeviceState falls back when the selected device goes offline", async () => {
+test("createHudDeviceState toggles current device action pause without removing it", async () => {
   const state = createHudDeviceState(sampleDevices);
   state.selectDevice("device-3");
   await nextTick();
 
-  state.pauseDevice("device-3");
+  state.pauseDeviceAction("device-3");
   await nextTick();
 
   assert.deepEqual(
     state.onlineDevices.value.map((device) => device.id),
-    ["device-1"],
+    ["device-1", "device-2", "device-3"],
+  );
+  assert.equal(state.selectedDeviceId.value, "device-3");
+  assert.equal(state.selectedDevice.value?.id, "device-3");
+  assert.equal(state.selectedDevice.value?.actionPaused, true);
+
+  state.pauseDeviceAction("device-3");
+  await nextTick();
+
+  assert.equal(state.selectedDevice.value?.actionPaused, false);
+});
+
+test("createHudDeviceState falls back when the selected device shuts down", async () => {
+  const state = createHudDeviceState(sampleDevices);
+  state.selectDevice("device-3");
+  await nextTick();
+
+  state.shutdownDevice("device-3");
+  await nextTick();
+
+  assert.deepEqual(
+    state.onlineDevices.value.map((device) => device.id),
+    ["device-1", "device-2"],
   );
   assert.equal(state.selectedDeviceId.value, "device-1");
   assert.equal(state.selectedDevice.value?.id, "device-1");
@@ -151,6 +184,10 @@ test("createHudDeviceState clones scene.path data for devices", async () => {
           closed: true,
           speed: 2.4,
           tubeRadius: 0.18,
+          actions: [
+            { type: "turn", pointIndex: 1, angle: 90 },
+            { type: "pause", pointIndex: 2, durationSeconds: 4 },
+          ],
         },
       },
     },
@@ -168,6 +205,10 @@ test("createHudDeviceState clones scene.path data for devices", async () => {
     closed: true,
     speed: 2.4,
     tubeRadius: 0.18,
+    actions: [
+      { type: "turn", pointIndex: 1, angle: 90 },
+      { type: "pause", pointIndex: 2, durationSeconds: 4 },
+    ],
   });
   assert.notEqual(state.devices.value[0].scene.path, devicesWithPath[0].scene.path);
   assert.notEqual(state.devices.value[0].scene.path.points, devicesWithPath[0].scene.path.points);
@@ -261,6 +302,26 @@ test("dashboardData assigns recorded default routes from device path data", () =
   });
 });
 
+test("dashboardData excludes removed default devices", () => {
+  assert.deepEqual(
+    dashboardData.devices
+      .filter((device) => ["UAV-124", "Robot-126"].includes(device.name))
+      .map((device) => device.name),
+    [],
+  );
+});
+
+test("dashboardData includes an online robot assigned to the prison room scene", () => {
+  const insideDevices = dashboardData.devices.filter((device) => device.sceneMode === "inside");
+
+  assert.deepEqual(
+    insideDevices.map((device) => device.id),
+    ["device-inside-robot"],
+  );
+  assert.equal(insideDevices[0].type, "robot");
+  assert.equal(insideDevices[0].state, "run");
+});
+
 test("updateDeviceScenePathInState rewrites the device position, focus target, and path from recorded points", async () => {
   const state = createHudDeviceState([{
     id: "device-1",
@@ -295,6 +356,9 @@ test("updateDeviceScenePathInState rewrites the device position, focus target, a
     closed: false,
     speed: 2.4,
     tubeRadius: 0.18,
+    actions: [
+      { type: "turn", pointIndex: 0, angle: -45 },
+    ],
   });
   await nextTick();
 
@@ -309,6 +373,9 @@ test("updateDeviceScenePathInState rewrites the device position, focus target, a
     closed: false,
     speed: 2.4,
     tubeRadius: 0.18,
+    actions: [
+      { type: "turn", pointIndex: 0, angle: -45 },
+    ],
   });
 });
 
@@ -322,6 +389,9 @@ test("saveDeviceScenePathToStorage persists device routes by id", () => {
     closed: false,
     speed: 2.4,
     tubeRadius: 0.18,
+    actions: [
+      { type: "pause", pointIndex: 1, durationSeconds: 2 },
+    ],
   };
 
   assert.equal(saveDeviceScenePathToStorage("device-1", path, storage), true);

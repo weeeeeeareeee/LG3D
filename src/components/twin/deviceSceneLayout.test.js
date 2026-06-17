@@ -37,6 +37,9 @@ const devices = [
         closed: false,
         speed: 1.25,
         tubeRadius: 0.18,
+        actions: [
+          { type: "pause", pointIndex: 1, durationSeconds: 2 },
+        ],
       },
     },
   },
@@ -71,7 +74,7 @@ const devices = [
 test("buildDeviceSceneEntries creates one entry for each online device", () => {
   assert.deepEqual(
     buildDeviceSceneEntries(devices).map((entry) => entry.deviceId),
-    ["device-1", "device-2", "device-4"],
+    ["device-1", "device-2", "device-3", "device-4"],
   );
 });
 
@@ -113,6 +116,9 @@ test("buildDeviceSceneEntries preserves path metadata for scene layout", () => {
     closed: false,
     speed: 1.25,
     tubeRadius: 0.18,
+    actions: [
+      { type: "pause", pointIndex: 1, durationSeconds: 2 },
+    ],
   });
   assert.notStrictEqual(robot?.path, devices[1].scene.path);
   assert.notStrictEqual(robot?.path?.points, devices[1].scene.path.points);
