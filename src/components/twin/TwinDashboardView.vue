@@ -39,7 +39,6 @@ import {
   resolveInteractiveBuildingRoot,
 } from "./buildingSceneUtils.js";
 import { resolveDeviceCameraFocusTarget } from "./deviceCameraFocus.js";
-import { resolveDeviceHudAnchorWorld } from "./deviceHudAnchor.js";
 import { resolveDeviceScreenFrame } from "./deviceHudProjection.js";
 import { normalizeDeviceModelOrigin } from "./deviceModelPlacement.js";
 import {
@@ -50,6 +49,7 @@ import {
   appendRecordedPathPoint,
   clearRecordedPathPoints,
   finalizeRecordedPath,
+  normalizeRecordedPathActions,
   resolveRecordedPathPreviewPoints,
   undoRecordedPathPoint,
 } from "./devicePathRecording.js";
@@ -90,6 +90,13 @@ const cameraNear = ref(0.1);
 const cameraFar = ref(1000);
 const enableWall = false;
 const INSIDE_PRISONHOUSE_URL = "/glb/inside/prisonhouse.glb";
+const INSIDE_ROBOT_URL = "/glb/device/robot-walk.glb";
+const INSIDE_ROBOT_DEVICE_ID = "device-inside-robot";
+const INSIDE_ROBOT_DEF = Object.freeze({
+  position: Object.freeze([11.8, 0.04, 7.4]),
+  rotation: Object.freeze([0, -Math.PI * 0.18, 0]),
+  scale: 0.6,
+});
 const INSIDE_SCENE_CAMERA_FRAME = Object.freeze({
   position: Object.freeze([29.32, 54.41, 38.59]),
   target: Object.freeze([11.52, 3.96, 8.1]),
@@ -144,7 +151,21 @@ const uavScaleMultiplier = ref(1);
 const isRecordingPath = ref(false);
 const recordedPathPoints = ref([]);
 const isRecordedPathClosed = ref(false);
+const isRecordedPathActionEnabled = ref(false);
+const showRouteActionDialog = ref(false);
+const showRouteEditorDialog = ref(false);
+const routeEditorPointIndex = ref(0);
+const recordedPathActions = ref([]);
+const routeActionEditingPointIndex = ref(null);
+const routeActionJsonText = ref("");
+const routeActionDraft = ref({
+  type: "turn",
+  pointIndex: 0,
+  angle: 90,
+  durationSeconds: 3,
+});
 const routeRecordMessage = ref("开启后点击场景地面打点");
+const ROUTE_TURN_ACTION_SECONDS = 0.7;
 
 const cameraNearLabel = computed(() => cameraNear.value.toFixed(1));
 const robotScaleMultiplierLabel = computed(() => robotScaleMultiplier.value.toFixed(2));
@@ -168,6 +189,20 @@ const sceneTransitionScanWidthLabel = computed(() => sceneTransitionScanWidth.va
 const sceneTransitionScanSpeedLabel = computed(() => sceneTransitionScanSpeed.value.toFixed(2));
 const activeControlPanelTabLabel = computed(() => (
   getControlPanelTabLabel(activeControlPanelTab.value)
+));
+const recordedPathActionCount = computed(() => (
+  normalizeRecordedPathActions(recordedPathActions.value).length
+));
+const activePointRecordedPathActions = computed(() => (
+  recordedPathActions.value
+    .map((action, index) => ({ action, index }))
+    .filter(({ action }) => action.pointIndex === routeActionDraft.value.pointIndex)
+));
+const routeEditorPoint = computed(() => recordedPathPoints.value[routeEditorPointIndex.value] ?? null);
+const routeEditorPointActions = computed(() => (
+  recordedPathActions.value
+    .map((action, index) => ({ action, index }))
+    .filter(({ action }) => action.pointIndex === routeEditorPointIndex.value)
 ));
 const sceneTransitionOverlayStyle = computed(() => {
   const progress = sceneTransitionProgress.value;
@@ -209,6 +244,8 @@ let outsideModelsFinished = 0;
 let outsideEdgeShadow = null;
 let insideSceneModel = null;
 let insideSceneLoadPromise = null;
+let insideRobotLoadPromise = null;
+let insideRobotSceneInstance = null;
 let deviceSceneSyncToken = 0;
 const deviceAnimationClock = new THREE.Clock();
 const deviceFocusTarget = {
@@ -641,27 +678,110 @@ function syncSceneVisibility() {
   }
 }
 
-function ensureInsideSceneLoaded() {
+function ensureInsidePrisonhouseLoaded() {
   if (insideSceneModel) {
     return Promise.resolve(insideSceneModel);
   }
 
-  if (insideSceneLoadPromise) {
-    return insideSceneLoadPromise;
-  }
-
-  insideSceneLoadPromise = new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     loadModel(INSIDE_PRISONHOUSE_URL, [0, 0, 0], 1, insideSceneGroup, (error, model) => {
       if (error || !model) {
-        insideSceneLoadPromise = null;
         reject(error ?? new Error("Failed to load inside scene"));
         return;
       }
 
       insideSceneModel = model;
-      insideSceneLoadPromise = null;
       resolve(model);
     });
+  });
+}
+
+function resolveInsideRobotScale() {
+  return resolveDeviceDisplayScale(INSIDE_ROBOT_DEF.scale, "robot");
+}
+
+function resolveInsideRobotDevice() {
+  return onlineDevices.value.find((device) => device.id === INSIDE_ROBOT_DEVICE_ID) ?? null;
+}
+
+function syncInsideRobotOnlineState() {
+  if (!insideRobotSceneInstance) return;
+
+  const insideRobotDevice = resolveInsideRobotDevice();
+  insideRobotSceneInstance.model.visible = Boolean(insideRobotDevice);
+
+  if (!insideRobotDevice) {
+    clearDeviceRoute(insideRobotSceneInstance);
+    return;
+  }
+
+  if (!insideRobotSceneInstance.pathMotion && insideRobotDevice.scene?.path) {
+    insideRobotSceneInstance.pathMotion = createDevicePathMotion(insideRobotDevice.scene.path);
+    insideRobotSceneInstance.progress = 0;
+    resetRouteActionState(insideRobotSceneInstance);
+  }
+}
+
+function ensureInsideRobotLoaded() {
+  if (insideRobotSceneInstance) {
+    return Promise.resolve(insideRobotSceneInstance.model);
+  }
+
+  if (insideRobotLoadPromise) {
+    return insideRobotLoadPromise;
+  }
+
+  insideRobotLoadPromise = new Promise((resolve, reject) => {
+    loadModel(
+      INSIDE_ROBOT_URL,
+      INSIDE_ROBOT_DEF.position,
+      resolveInsideRobotScale(),
+      insideSceneGroup,
+      (error, model, animations = []) => {
+        if (error || !model) {
+          insideRobotLoadPromise = null;
+          reject(error ?? new Error("Failed to load inside robot"));
+          return;
+        }
+
+        normalizeDeviceModelOrigin(model);
+        model.name = "inside-scene-robot";
+        model.position.set(...INSIDE_ROBOT_DEF.position);
+        model.rotation.set(...INSIDE_ROBOT_DEF.rotation);
+        model.scale.setScalar(resolveInsideRobotScale());
+        model.userData.deviceId = INSIDE_ROBOT_DEVICE_ID;
+        model.userData.deviceType = "robot";
+        model.userData.insideSceneRobot = true;
+        insideRobotSceneInstance = createSceneDeviceInstance({
+          model,
+          deviceId: INSIDE_ROBOT_DEVICE_ID,
+          baseScale: INSIDE_ROBOT_DEF.scale,
+          deviceType: "robot",
+          path: resolveInsideRobotDevice()?.scene?.path,
+          animationMixer: createDeviceAnimationMixer(model, animations),
+          routeParent: insideSceneGroup,
+        });
+        syncInsideRobotOnlineState();
+        syncSelectedDeviceRoute();
+        insideRobotLoadPromise = null;
+        resolve(model);
+      },
+    );
+  });
+
+  return insideRobotLoadPromise;
+}
+
+function ensureInsideSceneLoaded() {
+  if (insideSceneLoadPromise) {
+    return insideSceneLoadPromise;
+  }
+
+  insideSceneLoadPromise = Promise.all([
+    ensureInsidePrisonhouseLoaded(),
+    ensureInsideRobotLoaded(),
+  ]).then(([model]) => model).finally(() => {
+    insideSceneLoadPromise = null;
   });
 
   return insideSceneLoadPromise;
@@ -792,7 +912,10 @@ async function runSceneTransition(targetMode, options = {}) {
   });
 }
 
-const deviceSceneEntries = computed(() => buildDeviceSceneEntries(onlineDevices.value));
+const outsideOnlineDevices = computed(() => (
+  onlineDevices.value.filter((device) => (device.sceneMode ?? "outside") === "outside")
+));
+const deviceSceneEntries = computed(() => buildDeviceSceneEntries(outsideOnlineDevices.value));
 const selectedDeviceSceneEntry = computed(() => (
   deviceSceneEntries.value.find((entry) => entry.deviceId === selectedDeviceId.value) ?? null
 ));
@@ -802,6 +925,63 @@ let pathRecordingGround = null;
 let pathRecordingPreview = null;
 let pathRecordingPointMarkers = null;
 const pathRecordingPickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+function createSceneDeviceInstance({
+  model,
+  deviceId,
+  baseScale,
+  deviceType,
+  path,
+  animationMixer,
+  routeParent,
+}) {
+  return {
+    model,
+    deviceId,
+    baseScale,
+    deviceType,
+    pathMotion: path ? createDevicePathMotion(path) : null,
+    progress: 0,
+    routeMesh: null,
+    animationMixer,
+    routeParent,
+    routeActionState: createRouteActionState(),
+  };
+}
+
+function createRouteActionState() {
+  return {
+    cycle: 0,
+    executedKeys: new Set(),
+    queue: [],
+    active: null,
+  };
+}
+
+function resetRouteActionState(instance) {
+  if (!instance) return;
+  instance.routeActionState = createRouteActionState();
+}
+
+function getSceneDeviceInstance(deviceId) {
+  if (!deviceId) return null;
+  return deviceSceneInstances.get(deviceId)
+    ?? (insideRobotSceneInstance?.deviceId === deviceId ? insideRobotSceneInstance : null);
+}
+
+function getSelectedSceneDeviceInstance() {
+  return getSceneDeviceInstance(selectedDevice.value?.id ?? selectedDeviceId.value);
+}
+
+function forEachSceneDeviceInstance(callback) {
+  deviceSceneInstances.forEach((instance, deviceId) => {
+    callback(instance, deviceId);
+  });
+
+  if (insideRobotSceneInstance) {
+    callback(insideRobotSceneInstance, insideRobotSceneInstance.deviceId);
+  }
+}
 
 function clearDeviceSceneInstances() {
   deviceSceneInstances.forEach((instance) => {
@@ -817,7 +997,7 @@ function clearDeviceSceneInstances() {
 function clearDeviceRoute(instance) {
   if (!instance?.routeMesh) return;
 
-  deviceSceneGroup.remove(instance.routeMesh);
+  instance.routeParent.remove(instance.routeMesh);
   instance.routeMesh.traverse((object) => {
     object.geometry?.dispose?.();
     if (Array.isArray(object.material)) {
@@ -830,7 +1010,7 @@ function clearDeviceRoute(instance) {
 }
 
 function syncSelectedDeviceRoute() {
-  deviceSceneInstances.forEach((instance, deviceId) => {
+  forEachSceneDeviceInstance((instance, deviceId) => {
     if (selectedDeviceId.value !== deviceId || !instance.pathMotion) {
       clearDeviceRoute(instance);
       return;
@@ -841,7 +1021,7 @@ function syncSelectedDeviceRoute() {
         tubeRadius: instance.pathMotion.tubeRadius,
         closed: instance.pathMotion.closed,
       });
-      deviceSceneGroup.add(instance.routeMesh);
+      instance.routeParent.add(instance.routeMesh);
     }
   });
 }
@@ -867,7 +1047,7 @@ function resolveDeviceDisplayScale(baseScale, deviceType) {
 }
 
 function applyDeviceScaleMultiplier() {
-  deviceSceneInstances.forEach((instance) => {
+  forEachSceneDeviceInstance((instance) => {
     instance.model.scale.setScalar(resolveDeviceDisplayScale(instance.baseScale, instance.deviceType));
   });
 }
@@ -991,6 +1171,10 @@ function togglePathRecording() {
 
 function undoRecordedPath() {
   recordedPathPoints.value = undoRecordedPathPoint(recordedPathPoints.value);
+  recordedPathActions.value = recordedPathActions.value.filter((action) => (
+    action.pointIndex < recordedPathPoints.value.length
+  ));
+  syncRouteActionDraftPointIndex();
   routeRecordMessage.value = recordedPathPoints.value.length
     ? `已记录 ${recordedPathPoints.value.length} 个点`
     : "已撤销到空路径";
@@ -999,6 +1183,10 @@ function undoRecordedPath() {
 
 function clearRecordedPath() {
   recordedPathPoints.value = clearRecordedPathPoints();
+  recordedPathActions.value = [];
+  isRecordedPathActionEnabled.value = false;
+  showRouteActionDialog.value = false;
+  routeActionEditingPointIndex.value = null;
   routeRecordMessage.value = isRecordingPath.value
     ? "已清空，继续点击地面打点"
     : "开启后点击场景地面打点";
@@ -1010,12 +1198,332 @@ function toggleRecordedPathClosed() {
   updatePathRecordingPreview();
 }
 
+function roundRoutePointValue(value) {
+  const nextValue = Number.parseFloat(value);
+  if (!Number.isFinite(nextValue)) return null;
+  return Number(nextValue.toFixed(3));
+}
+
+function updateRecordedPathPointCoordinate(pointIndex, coordinateIndex, value) {
+  const nextValue = roundRoutePointValue(value);
+  if (nextValue === null) return;
+
+  recordedPathPoints.value = recordedPathPoints.value.map((point, index) => {
+    if (index !== pointIndex) return point;
+
+    const nextPoint = [...point];
+    nextPoint[coordinateIndex] = nextValue;
+    return nextPoint;
+  });
+  updatePathRecordingPreview();
+}
+
+function selectRouteEditorPoint(pointIndex) {
+  routeEditorPointIndex.value = clampRouteActionPointIndex(pointIndex);
+}
+
+function removeRecordedPathPoint(pointIndex) {
+  recordedPathPoints.value = recordedPathPoints.value.filter((_, index) => index !== pointIndex);
+  recordedPathActions.value = recordedPathActions.value
+    .filter((action) => action.pointIndex !== pointIndex)
+    .map((action) => ({
+      ...action,
+      pointIndex: action.pointIndex > pointIndex ? action.pointIndex - 1 : action.pointIndex,
+    }));
+  selectRouteEditorPoint(Math.min(routeEditorPointIndex.value, recordedPathPoints.value.length - 1));
+  syncRouteActionDraftPointIndex();
+  routeActionJsonText.value = serializeActivePointRouteActions();
+  updatePathRecordingPreview();
+}
+
+function clampRouteActionPointIndex(index) {
+  const maxIndex = Math.max(recordedPathPoints.value.length - 1, 0);
+  const nextIndex = Number.parseInt(index, 10);
+
+  if (!Number.isInteger(nextIndex)) return 0;
+  return THREE.MathUtils.clamp(nextIndex, 0, maxIndex);
+}
+
+function syncRouteActionDraftPointIndex() {
+  routeActionDraft.value = {
+    ...routeActionDraft.value,
+    pointIndex: clampRouteActionPointIndex(routeActionDraft.value.pointIndex),
+  };
+}
+
+function setRecordedPathActionEnabled(enabled) {
+  isRecordedPathActionEnabled.value = enabled;
+
+  if (!enabled) {
+    showRouteActionDialog.value = false;
+    recordedPathActions.value = [];
+    routeActionEditingPointIndex.value = null;
+  }
+}
+
+function toggleRecordedPathActionEnabled(event) {
+  setRecordedPathActionEnabled(event.target.checked);
+}
+
+function closeRouteActionDialog() {
+  showRouteActionDialog.value = false;
+  routeActionEditingPointIndex.value = null;
+}
+
+function openRouteActionDialogForPoint(pointIndex) {
+  routeActionEditingPointIndex.value = clampRouteActionPointIndex(pointIndex);
+  routeActionDraft.value = {
+    ...routeActionDraft.value,
+    pointIndex: routeActionEditingPointIndex.value,
+  };
+  showRouteActionDialog.value = true;
+  routeActionJsonText.value = serializeActivePointRouteActions();
+}
+
+function addRecordedPathAction() {
+  if (routeActionEditingPointIndex.value === null || !recordedPathPoints.value.length) {
+    routeRecordMessage.value = "请先添加路径点，再录入动作";
+    return;
+  }
+
+  const draft = routeActionDraft.value;
+  const nextAction = draft.type === "pause"
+    ? {
+        type: "pause",
+        pointIndex: clampRouteActionPointIndex(draft.pointIndex),
+        durationSeconds: draft.durationSeconds,
+      }
+    : {
+        type: "turn",
+        pointIndex: clampRouteActionPointIndex(draft.pointIndex),
+        angle: draft.angle,
+      };
+  const [normalizedAction] = normalizeRecordedPathActions([nextAction]);
+
+  if (!normalizedAction) {
+    routeRecordMessage.value = draft.type === "pause"
+      ? "暂停时长需大于 0 秒"
+      : "转向角度需为有效数字";
+    return;
+  }
+
+  recordedPathActions.value = [
+    ...recordedPathActions.value,
+    normalizedAction,
+  ];
+  routeActionJsonText.value = serializeActivePointRouteActions();
+  routeRecordMessage.value = `已录入 ${recordedPathActions.value.length} 个动作`;
+}
+
+function removeRecordedPathAction(index) {
+  const actionToRemove = activePointRecordedPathActions.value[index];
+  if (!actionToRemove) return;
+
+  recordedPathActions.value = recordedPathActions.value.filter((_, actionIndex) => (
+    actionIndex !== actionToRemove.index
+  ));
+  routeActionJsonText.value = serializeActivePointRouteActions();
+}
+
+function addRouteEditorPointAction(type = "turn") {
+  if (!recordedPathPoints.value.length) return;
+
+  const pointIndex = clampRouteActionPointIndex(routeEditorPointIndex.value);
+  const nextAction = type === "pause"
+    ? { type: "pause", pointIndex, durationSeconds: 3 }
+    : { type: "turn", pointIndex, angle: 90 };
+
+  recordedPathActions.value = [
+    ...recordedPathActions.value,
+    nextAction,
+  ];
+  isRecordedPathActionEnabled.value = true;
+  routeRecordMessage.value = `已为第 ${pointIndex + 1} 点新增动作`;
+}
+
+function updateRouteEditorPointActionType(actionIndex, type) {
+  const currentAction = recordedPathActions.value[actionIndex];
+  if (!currentAction) return;
+
+  const nextAction = type === "pause"
+    ? {
+        type: "pause",
+        pointIndex: currentAction.pointIndex,
+        durationSeconds: currentAction.durationSeconds ?? 3,
+      }
+    : {
+        type: "turn",
+        pointIndex: currentAction.pointIndex,
+        angle: currentAction.angle ?? 90,
+      };
+
+  recordedPathActions.value = recordedPathActions.value.map((action, index) => (
+    index === actionIndex ? nextAction : action
+  ));
+}
+
+function updateRouteEditorPointActionValue(actionIndex, value) {
+  const currentAction = recordedPathActions.value[actionIndex];
+  if (!currentAction) return;
+
+  const numericValue = Number.parseFloat(value);
+  if (!Number.isFinite(numericValue)) return;
+
+  const nextAction = currentAction.type === "pause"
+    ? {
+        ...currentAction,
+        durationSeconds: Math.max(0.1, Number(numericValue.toFixed(1))),
+      }
+    : {
+        ...currentAction,
+        angle: Number(numericValue.toFixed(1)),
+      };
+
+  recordedPathActions.value = recordedPathActions.value.map((action, index) => (
+    index === actionIndex ? nextAction : action
+  ));
+}
+
+function removeRouteEditorPointAction(actionIndex) {
+  recordedPathActions.value = recordedPathActions.value.filter((_, index) => index !== actionIndex);
+}
+
+function formatRecordedPathAction(action) {
+  const pointLabel = `第 ${action.pointIndex + 1} 点`;
+  if (action.type === "pause") {
+    return `${pointLabel} 暂停 ${action.durationSeconds}s`;
+  }
+
+  return `${pointLabel} 转向 ${action.angle}°`;
+}
+
+function serializeActivePointRouteActions() {
+  const actions = activePointRecordedPathActions.value.map(({ action }) => {
+    if (action.type === "pause") {
+      return {
+        type: "pause",
+        durationSeconds: action.durationSeconds,
+      };
+    }
+
+    return {
+      type: "turn",
+      angle: action.angle,
+    };
+  });
+
+  return JSON.stringify({ actions }, null, 2);
+}
+
+async function copyActivePointRouteActionsJson() {
+  const jsonText = serializeActivePointRouteActions();
+  routeActionJsonText.value = jsonText;
+
+  try {
+    await navigator.clipboard?.writeText(jsonText);
+    routeRecordMessage.value = "当前点动作 JSON 已复制";
+  } catch {
+    routeRecordMessage.value = "已生成 JSON，可手动复制";
+  }
+}
+
+function resolvePastedRouteActionsJson(value) {
+  const parsed = JSON.parse(value);
+  const actions = Array.isArray(parsed) ? parsed : parsed?.actions;
+
+  if (!Array.isArray(actions)) {
+    return [];
+  }
+
+  const pointIndex = clampRouteActionPointIndex(routeActionDraft.value.pointIndex);
+  return normalizeRecordedPathActions(actions.map((action) => ({
+    ...action,
+    pointIndex,
+  })));
+}
+
+function pasteActivePointRouteActionsJson() {
+  if (routeActionEditingPointIndex.value === null) {
+    routeRecordMessage.value = "请先选择动作点位";
+    return;
+  }
+
+  try {
+    const actions = resolvePastedRouteActionsJson(routeActionJsonText.value);
+    if (!actions.length) {
+      routeRecordMessage.value = "JSON 中没有有效动作";
+      return;
+    }
+
+    const pointIndex = clampRouteActionPointIndex(routeActionDraft.value.pointIndex);
+    recordedPathActions.value = [
+      ...recordedPathActions.value.filter((action) => action.pointIndex !== pointIndex),
+      ...actions,
+    ];
+    routeActionJsonText.value = serializeActivePointRouteActions();
+    routeRecordMessage.value = `已粘贴 ${actions.length} 个动作`;
+  } catch {
+    routeRecordMessage.value = "动作 JSON 格式不正确";
+  }
+}
+
 function createRecordedPathDraft() {
   return finalizeRecordedPath(
     recordedPathPoints.value,
     selectedDevice.value?.scene?.path,
-    { closed: isRecordedPathClosed.value },
+    {
+      closed: isRecordedPathClosed.value,
+      actions: isRecordedPathActionEnabled.value ? recordedPathActions.value : [],
+    },
   );
+}
+
+function applySelectedDevicePath(nextPath) {
+  const didSave = saveSelectedDeviceScenePath(nextPath);
+  const instance = getSelectedSceneDeviceInstance();
+  if (instance) {
+    instance.pathMotion = createDevicePathMotion(nextPath);
+    instance.progress = 0;
+    resetRouteActionState(instance);
+    clearDeviceRoute(instance);
+    syncSelectedDeviceRoute();
+  }
+
+  return didSave;
+}
+
+function openRouteEditorDialog() {
+  const currentPath = selectedDevice.value?.scene?.path;
+  if (!selectedDevice.value || !currentPath?.points?.length) {
+    routeRecordMessage.value = "当前机器人暂无可编辑路线";
+    return;
+  }
+
+  recordedPathPoints.value = currentPath.points.map((point) => [...point]);
+  recordedPathActions.value = normalizeRecordedPathActions(currentPath.actions);
+  isRecordedPathClosed.value = Boolean(currentPath.closed);
+  isRecordedPathActionEnabled.value = recordedPathActions.value.length > 0;
+  routeEditorPointIndex.value = 0;
+  showRouteEditorDialog.value = true;
+  updatePathRecordingPreview();
+}
+
+function closeRouteEditorDialog() {
+  showRouteEditorDialog.value = false;
+}
+
+function saveEditedRoute() {
+  if (!canConfirmRecordedPath.value) {
+    routeRecordMessage.value = "至少需要 2 个点才能保存路线";
+    return;
+  }
+
+  const didSave = applySelectedDevicePath(createRecordedPathDraft());
+  showRouteEditorDialog.value = false;
+  clearPathRecordingPreview();
+  routeRecordMessage.value = didSave
+    ? "已保存当前机器人路线与动作"
+    : "路线已更新，但本地存储不可用";
 }
 
 function runRecordedPathPreview() {
@@ -1029,7 +1537,7 @@ function runRecordedPathPreview() {
     return;
   }
 
-  const instance = deviceSceneInstances.get(selectedDevice.value.id);
+  const instance = getSelectedSceneDeviceInstance();
   if (!instance) {
     routeRecordMessage.value = "当前设备模型尚未加载完成";
     return;
@@ -1037,6 +1545,7 @@ function runRecordedPathPreview() {
 
   instance.pathMotion = createDevicePathMotion(createRecordedPathDraft());
   instance.progress = 0;
+  resetRouteActionState(instance);
   clearDeviceRoute(instance);
   syncSelectedDeviceRoute();
   routeRecordMessage.value = isRecordedPathClosed.value
@@ -1056,9 +1565,13 @@ function confirmRecordedPath() {
   }
 
   const nextPath = createRecordedPathDraft();
-  const didSave = saveSelectedDeviceScenePath(nextPath);
+  const didSave = applySelectedDevicePath(nextPath);
   setPathRecordingEnabled(false);
   recordedPathPoints.value = clearRecordedPathPoints();
+  recordedPathActions.value = [];
+  isRecordedPathActionEnabled.value = false;
+  showRouteActionDialog.value = false;
+  routeActionEditingPointIndex.value = null;
   clearPathRecordingPreview();
   routeRecordMessage.value = didSave
     ? "已保存为当前设备永久线路"
@@ -1088,9 +1601,6 @@ function syncDeviceSceneInstances(entries) {
       model.userData.deviceId = entry.deviceId;
       model.userData.deviceType = entry.type;
 
-      const bounds = new THREE.Box3().setFromObject(model);
-      const anchorWorld = resolveDeviceHudAnchorWorld(bounds);
-      const hudAnchorLocal = model.worldToLocal(anchorWorld.clone());
       const pathMotion = entry.path ? createDevicePathMotion(entry.path) : null;
       const initialSample = pathMotion?.sample(0) ?? null;
       const animationMixer = createDeviceAnimationMixer(model, animations);
@@ -1100,16 +1610,15 @@ function syncDeviceSceneInstances(entries) {
         model.lookAt(initialSample.position.clone().add(initialSample.tangent));
       }
 
-      deviceSceneInstances.set(entry.deviceId, {
+      deviceSceneInstances.set(entry.deviceId, createSceneDeviceInstance({
         model,
-        hudAnchorLocal,
+        deviceId: entry.deviceId,
         baseScale: entry.scale,
         deviceType: entry.type,
-        pathMotion,
-        progress: 0,
-        routeMesh: null,
+        path: entry.path,
         animationMixer,
-      });
+        routeParent: deviceSceneGroup,
+      }));
 
       syncSelectedDeviceRoute();
     });
@@ -1130,21 +1639,25 @@ function pauseDeviceLookAt() {
   setSelectedDeviceFocusFrame(null);
 }
 
+function resolveSelectedDeviceHudModel() {
+  return getSelectedSceneDeviceInstance()?.model ?? null;
+}
+
 function syncSelectedDeviceHudPosition() {
-  if (!renderer || !camera || !deviceFocusTarget.trackingDeviceId) {
+  if (!renderer || !camera || !selectedDeviceId.value) {
     setSelectedDeviceScreenPosition(null);
     setSelectedDeviceFocusFrame(null);
     return;
   }
 
-  const instance = deviceSceneInstances.get(deviceFocusTarget.trackingDeviceId);
-  if (!instance) {
+  const selectedModel = resolveSelectedDeviceHudModel();
+  if (!selectedModel) {
     setSelectedDeviceScreenPosition(null);
     setSelectedDeviceFocusFrame(null);
     return;
   }
 
-  const bounds = new THREE.Box3().setFromObject(instance.model);
+  const bounds = new THREE.Box3().setFromObject(selectedModel);
   const screenFrame = resolveDeviceScreenFrame(bounds, camera, {
     width: renderer.domElement.clientWidth,
     height: renderer.domElement.clientHeight,
@@ -1158,6 +1671,89 @@ function syncSelectedDeviceHudPosition() {
 
   setSelectedDeviceScreenPosition(screenFrame.screenPosition);
   setSelectedDeviceFocusFrame(screenFrame.focusFrame);
+}
+
+function resolveRouteActionKey(action, cycle) {
+  return `${cycle}:${action.order}`;
+}
+
+function syncRouteActionCycle(instance, previousProgress, nextProgress) {
+  if (!instance.pathMotion.closed || nextProgress >= previousProgress) return;
+
+  instance.routeActionState.cycle += 1;
+  instance.routeActionState.executedKeys.clear();
+}
+
+function isRouteActionReached(action, previousProgress, nextProgress, closed) {
+  if (closed && nextProgress < previousProgress) {
+    return action.progress >= previousProgress || action.progress <= nextProgress;
+  }
+
+  return action.progress >= previousProgress && action.progress <= nextProgress;
+}
+
+function queueReachedRouteActions(instance, previousProgress, nextProgress) {
+  const { pathMotion, routeActionState } = instance;
+  if (!pathMotion?.actions?.length) return [];
+
+  const reachedActions = pathMotion.actions.filter((action) => {
+    const key = resolveRouteActionKey(action, routeActionState.cycle);
+    return !routeActionState.executedKeys.has(key)
+      && isRouteActionReached(action, previousProgress, nextProgress, pathMotion.closed);
+  });
+
+  if (!reachedActions.length) return [];
+
+  reachedActions.forEach((action) => {
+    routeActionState.executedKeys.add(resolveRouteActionKey(action, routeActionState.cycle));
+  });
+  routeActionState.queue.push(...reachedActions);
+  return reachedActions;
+}
+
+function startNextRouteAction(instance, options = {}) {
+  const { routeActionState } = instance;
+  if (routeActionState.active || !routeActionState.queue.length) return;
+
+  const nextAction = routeActionState.queue.shift();
+  if (options.alignToPath !== false) {
+    const sample = instance.pathMotion.sample(nextAction.progress);
+    instance.model.position.copy(sample.position);
+    instance.model.lookAt(sample.position.clone().add(sample.tangent));
+  }
+  routeActionState.active = {
+    ...nextAction,
+    elapsed: 0,
+    startRotationY: instance.model.rotation.y,
+    duration: nextAction.type === "pause"
+      ? nextAction.durationSeconds
+      : ROUTE_TURN_ACTION_SECONDS,
+  };
+}
+
+function updateActiveRouteAction(instance, deltaSeconds) {
+  const activeAction = instance.routeActionState.active;
+  if (!activeAction) return false;
+
+  activeAction.elapsed += deltaSeconds;
+
+  if (activeAction.type === "turn") {
+    const progress = activeAction.duration
+      ? THREE.MathUtils.clamp(activeAction.elapsed / activeAction.duration, 0, 1)
+      : 1;
+    const targetRotation = THREE.MathUtils.degToRad(activeAction.angle);
+    instance.model.rotation.y = activeAction.startRotationY + (targetRotation * progress);
+  }
+
+  if (activeAction.elapsed >= activeAction.duration) {
+    instance.routeActionState.active = null;
+    const nextQueuedAction = instance.routeActionState.queue[0] ?? null;
+    startNextRouteAction(instance, {
+      alignToPath: nextQueuedAction?.progress !== activeAction.progress,
+    });
+  }
+
+  return true;
 }
 
 function markOutsideModelFinished(totalOutsideModels) {
@@ -1251,7 +1847,7 @@ function findDeviceIdFromObject(object) {
   let current = object;
 
   while (current) {
-    if (current.userData?.deviceId && deviceSceneInstances.has(current.userData.deviceId)) {
+    if (current.userData?.deviceId && getSceneDeviceInstance(current.userData.deviceId)) {
       return current.userData.deviceId;
     }
     current = current.parent;
@@ -1261,15 +1857,16 @@ function findDeviceIdFromObject(object) {
 }
 
 function findDeviceIdFromEvent(event) {
-  if (sceneMode.value !== "outside") return null;
+  const targetModels = sceneMode.value === "inside"
+    ? [insideRobotSceneInstance?.model].filter((model) => model?.visible)
+    : [...deviceSceneInstances.values()].map((instance) => instance.model);
+
+  if (!targetModels.length) return null;
 
   updatePointerFromEvent(event);
   raycaster.setFromCamera(pointer, camera);
 
-  const intersections = raycaster.intersectObjects(
-    [...deviceSceneInstances.values()].map((instance) => instance.model),
-    true,
-  );
+  const intersections = raycaster.intersectObjects(targetModels, true);
   return intersections.length ? findDeviceIdFromObject(intersections[0].object) : null;
 }
 
@@ -1291,6 +1888,8 @@ function shouldIgnoreScenePointerEvent(event) {
     ".dashboard-hud__top",
     ".hud-panel",
     ".route-recorder-panel",
+    ".route-action-dialog",
+    ".route-editor-dialog",
     ".camera-snapshot-panel",
     ".control-panel",
     ".logout-chip",
@@ -1365,7 +1964,7 @@ async function handleScenePointerDown(event) {
     return;
   }
 
-  if (sceneMode.value === "inside" || isSceneTransitionActive.value) {
+  if (isSceneTransitionActive.value) {
     return;
   }
 
@@ -1374,6 +1973,10 @@ async function handleScenePointerDown(event) {
     if (toggleDeviceSelection(deviceId)) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      return;
+    }
+
+    if (sceneMode.value === "inside") {
       return;
     }
 
@@ -1409,8 +2012,16 @@ async function handleScenePointerDown(event) {
     hitPoint,
     selectedDevice.value?.type ?? "robot",
   );
+  routeActionDraft.value = {
+    ...routeActionDraft.value,
+    pointIndex: recordedPathPoints.value.length - 1,
+  };
   routeRecordMessage.value = `已记录 ${recordedPathPoints.value.length} 个点`;
   updatePathRecordingPreview();
+
+  if (isRecordedPathActionEnabled.value) {
+    openRouteActionDialogForPoint(recordedPathPoints.value.length - 1);
+  }
 }
 
 function handlePointerMove(event) {
@@ -1643,18 +2254,29 @@ function animate() {
     }
   }
 
-  deviceSceneInstances.forEach((instance) => {
+  forEachSceneDeviceInstance((instance) => {
     instance.animationMixer?.update(deltaSeconds);
 
     if (!instance.pathMotion) {
       return;
     }
 
-    instance.progress = advanceDevicePathProgress(
+    if (updateActiveRouteAction(instance, deltaSeconds)) {
+      return;
+    }
+
+    const previousProgress = instance.progress;
+    const nextProgress = advanceDevicePathProgress(
       instance.progress,
       instance.pathMotion.resolveDeltaProgress(deltaSeconds),
       instance.pathMotion.closed,
     );
+    syncRouteActionCycle(instance, previousProgress, nextProgress);
+    const reachedActions = queueReachedRouteActions(instance, previousProgress, nextProgress);
+    instance.progress = reachedActions.length
+      ? reachedActions[0].progress
+      : nextProgress;
+    startNextRouteAction(instance);
 
     const sample = instance.pathMotion.sample(instance.progress);
     instance.model.position.copy(sample.position);
@@ -1760,6 +2382,7 @@ watch([robotScaleMultiplier, dogScaleMultiplier, uavScaleMultiplier], () => {
 
 watch(sceneMode, () => {
   syncSceneVisibility();
+  clearSelectedDevice();
 });
 
 watch([wallColor, wallOpacity], () => {
@@ -1805,7 +2428,17 @@ watch(deviceSceneEntries, (entries) => {
   syncDeviceSceneInstances(entries);
 }, { deep: true });
 
+watch(onlineDevices, () => {
+  syncInsideRobotOnlineState();
+});
+
 watch(selectedDeviceSceneEntry, (entry) => {
+  if (selectedDeviceId.value === INSIDE_ROBOT_DEVICE_ID) {
+    deviceFocusTarget.active = false;
+    deviceFocusTarget.trackingDeviceId = null;
+    return;
+  }
+
   if (!entry) {
     pauseDeviceLookAt();
     return;
@@ -1837,7 +2470,7 @@ onBeforeUnmount(disposeScene);
     />
     <DashboardHud
       :show-business-panels="showBusinessPanels"
-      :show-device-hud="!isRecordingPath"
+      :show-device-hud="true"
       :scene-mode="sceneMode"
       :scene-transitioning="isSceneTransitionActive"
       @scene-change="handleHudSceneChange"
@@ -1930,6 +2563,23 @@ onBeforeUnmount(disposeScene);
         >
         <span>循环路径</span>
       </label>
+      <label class="route-recorder-panel__switch">
+        <input
+          type="checkbox"
+          :checked="isRecordedPathActionEnabled"
+          @change="toggleRecordedPathActionEnabled"
+        >
+        <span>动作选项</span>
+      </label>
+      <button
+        v-if="isRecordedPathActionEnabled"
+        class="route-recorder-panel__action-entry"
+        type="button"
+        :disabled="!recordedPathPoints.length"
+        @click="openRouteActionDialogForPoint(recordedPathPoints.length - 1)"
+      >
+        已录入 {{ recordedPathActionCount }} 个动作
+      </button>
       <div class="route-recorder-panel__actions">
         <button
           class="primary"
@@ -1955,6 +2605,13 @@ onBeforeUnmount(disposeScene);
         </button>
         <button
           type="button"
+          :disabled="!selectedDevice?.scene?.path"
+          @click="openRouteEditorDialog"
+        >
+          编辑路线动作
+        </button>
+        <button
+          type="button"
           :disabled="!canConfirmRecordedPath || !selectedDevice"
           @click="runRecordedPathPreview"
         >
@@ -1968,6 +2625,299 @@ onBeforeUnmount(disposeScene);
         >
           确认保存
         </button>
+      </div>
+    </div>
+
+    <div
+      v-if="showRouteEditorDialog"
+      class="route-editor-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="编辑当前机器人路线与动作"
+      @click.stop
+      @pointerdown.stop
+    >
+      <div class="route-editor-dialog__panel">
+        <div class="route-editor-dialog__header">
+          <strong>编辑路线动作</strong>
+          <button
+            type="button"
+            @click="closeRouteEditorDialog"
+          >
+            关闭
+          </button>
+        </div>
+
+        <div class="route-editor-dialog__body">
+          <aside class="route-editor-dialog__points">
+            <div class="route-editor-dialog__section-title">
+              点位
+            </div>
+            <button
+              v-for="(point, pointIndex) in recordedPathPoints"
+              :key="`route-point-${pointIndex}`"
+              type="button"
+              class="route-editor-dialog__point-option"
+              :class="{ 'is-active': routeEditorPointIndex === pointIndex }"
+              @click="selectRouteEditorPoint(pointIndex)"
+            >
+              <strong>第 {{ pointIndex + 1 }} 点</strong>
+              <span>{{ point[0] }}, {{ point[1] }}, {{ point[2] }}</span>
+            </button>
+          </aside>
+
+          <section
+            v-if="routeEditorPoint"
+            class="route-editor-dialog__detail"
+          >
+            <div class="route-editor-dialog__detail-head">
+              <div>
+                <div class="route-editor-dialog__section-title">
+                  当前点位
+                </div>
+                <strong>第 {{ routeEditorPointIndex + 1 }} 点</strong>
+              </div>
+              <label class="route-recorder-panel__switch">
+                <input
+                  type="checkbox"
+                  :checked="isRecordedPathClosed"
+                  @change="toggleRecordedPathClosed"
+                >
+                <span>循环路径</span>
+              </label>
+            </div>
+
+            <div class="route-editor-dialog__coords">
+              <label @click="selectRouteEditorPoint(routeEditorPointIndex)">
+                <span>X</span>
+                <input
+                  type="number"
+                  step="0.001"
+                  :value="routeEditorPoint[0]"
+                  @input="updateRecordedPathPointCoordinate(routeEditorPointIndex, 0, $event.target.value)"
+                >
+              </label>
+              <label @click="selectRouteEditorPoint(routeEditorPointIndex)">
+                <span>Y</span>
+                <input
+                  type="number"
+                  step="0.001"
+                  :value="routeEditorPoint[1]"
+                  @input="updateRecordedPathPointCoordinate(routeEditorPointIndex, 1, $event.target.value)"
+                >
+              </label>
+              <label @click="selectRouteEditorPoint(routeEditorPointIndex)">
+                <span>Z</span>
+                <input
+                  type="number"
+                  step="0.001"
+                  :value="routeEditorPoint[2]"
+                  @input="updateRecordedPathPointCoordinate(routeEditorPointIndex, 2, $event.target.value)"
+                >
+              </label>
+            </div>
+
+            <div class="route-editor-dialog__detail-actions">
+              <button
+                type="button"
+                :disabled="recordedPathPoints.length <= 2"
+                @click="removeRecordedPathPoint(routeEditorPointIndex)"
+              >
+                删除点位
+              </button>
+            </div>
+
+            <div class="route-editor-dialog__action-list">
+              <div class="route-editor-dialog__action-head">
+                <div class="route-editor-dialog__section-title">
+                  动作列表
+                </div>
+                <div class="route-editor-dialog__action-add">
+                  <button
+                    type="button"
+                    @click="addRouteEditorPointAction('turn')"
+                  >
+                    新增转向
+                  </button>
+                  <button
+                    type="button"
+                    @click="addRouteEditorPointAction('pause')"
+                  >
+                    新增暂停
+                  </button>
+                </div>
+              </div>
+              <p v-if="!routeEditorPointActions.length">
+                暂无动作
+              </p>
+              <div
+                v-for="({ action, index }) in routeEditorPointActions"
+                :key="`route-editor-action-${index}`"
+                class="route-editor-dialog__action-item"
+              >
+                <select
+                  :value="action.type"
+                  aria-label="动作类型"
+                  @change="updateRouteEditorPointActionType(index, $event.target.value)"
+                >
+                  <option value="turn">
+                    转向
+                  </option>
+                  <option value="pause">
+                    暂停
+                  </option>
+                </select>
+                <label>
+                  <span>{{ action.type === 'pause' ? '暂停秒数' : '转向角度' }}</span>
+                  <input
+                    type="number"
+                    :step="action.type === 'pause' ? 0.1 : 1"
+                    :min="action.type === 'pause' ? 0.1 : undefined"
+                    :value="action.type === 'pause' ? action.durationSeconds : action.angle"
+                    @input="updateRouteEditorPointActionValue(index, $event.target.value)"
+                  >
+                </label>
+                <button
+                  type="button"
+                  @click="removeRouteEditorPointAction(index)"
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="route-editor-dialog__footer">
+          <button
+            type="button"
+            @click="runRecordedPathPreview"
+          >
+            试运行
+          </button>
+          <button
+            class="confirm"
+            type="button"
+            :disabled="!canConfirmRecordedPath"
+            @click="saveEditedRoute"
+          >
+            保存路线动作
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="showRouteActionDialog"
+      class="route-action-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="机器人动作"
+      @click.stop
+      @pointerdown.stop
+    >
+      <div class="route-action-dialog__panel">
+        <div class="route-action-dialog__header">
+          <strong>机器人动作</strong>
+          <button
+            type="button"
+            aria-label="关闭动作弹窗"
+            @click="closeRouteActionDialog"
+          >
+            关闭
+          </button>
+        </div>
+
+        <div class="route-action-dialog__body">
+          <div class="route-action-dialog__point">
+            第 {{ routeActionDraft.pointIndex + 1 }} 点
+          </div>
+
+          <label class="route-action-dialog__field">
+            <span>动作类型</span>
+            <select v-model="routeActionDraft.type">
+              <option value="turn">转向</option>
+              <option value="pause">暂停</option>
+            </select>
+          </label>
+
+          <label
+            v-if="routeActionDraft.type === 'turn'"
+            class="route-action-dialog__field"
+          >
+            <span>转向角度</span>
+            <input
+              v-model.number="routeActionDraft.angle"
+              type="number"
+              step="1"
+            >
+          </label>
+
+          <label
+            v-else
+            class="route-action-dialog__field"
+          >
+            <span>暂停秒数</span>
+            <input
+              v-model.number="routeActionDraft.durationSeconds"
+              type="number"
+              min="0.1"
+              step="0.1"
+            >
+          </label>
+
+          <button
+            class="route-action-dialog__add"
+            type="button"
+            :disabled="!recordedPathPoints.length"
+            @click="addRecordedPathAction"
+          >
+            添加动作
+          </button>
+
+          <div class="route-action-dialog__list">
+            <p v-if="!activePointRecordedPathActions.length">
+              暂无动作
+            </p>
+            <div
+              v-for="({ action }, index) in activePointRecordedPathActions"
+              :key="`${action.type}-${action.pointIndex}-${index}`"
+              class="route-action-dialog__item"
+            >
+              <span>{{ formatRecordedPathAction(action) }}</span>
+              <button
+                type="button"
+                @click="removeRecordedPathAction(index)"
+              >
+                删除
+              </button>
+            </div>
+          </div>
+
+          <label class="route-action-dialog__json">
+            <span>动作 JSON</span>
+            <textarea
+              v-model="routeActionJsonText"
+              rows="5"
+              spellcheck="false"
+            />
+          </label>
+
+          <div class="route-action-dialog__json-actions">
+            <button
+              type="button"
+              @click="copyActivePointRouteActionsJson"
+            >
+              复制为 JSON
+            </button>
+            <button
+              type="button"
+              @click="pasteActivePointRouteActionsJson"
+            >
+              粘贴 JSON
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -2623,6 +3573,11 @@ onBeforeUnmount(disposeScene);
   accent-color: #1597ff;
 }
 
+.route-recorder-panel__action-entry {
+  width: 100%;
+  margin: 0 0 10px;
+}
+
 .route-recorder-panel__actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2659,6 +3614,435 @@ onBeforeUnmount(disposeScene);
   color: #ffffff;
   background: linear-gradient(135deg, rgb(20 154 255 / 88%), rgb(16 92 152 / 82%));
   box-shadow: 0 0 18px rgb(21 151 255 / 22%);
+}
+
+.route-editor-dialog {
+  position: absolute;
+  inset: 0;
+  z-index: 33;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(1 8 17 / 42%);
+  backdrop-filter: blur(3px);
+}
+
+.route-editor-dialog__panel {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border: 1px solid rgb(65 196 255 / 42%);
+  border-radius: 8px;
+  color: #e5f8ff;
+  background:
+    linear-gradient(135deg, rgb(7 26 46 / 96%), rgb(5 14 27 / 92%)),
+    radial-gradient(circle at 18% 0%, rgb(28 158 255 / 18%), transparent 44%);
+  box-shadow:
+    inset 0 0 24px rgb(28 158 255 / 10%),
+    0 22px 58px rgb(0 0 0 / 36%);
+}
+
+.route-editor-dialog__header,
+.route-editor-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border-bottom: 1px solid rgb(117 191 255 / 18%);
+}
+
+.route-editor-dialog__footer {
+  justify-content: flex-end;
+  border-top: 1px solid rgb(117 191 255 / 18%);
+  border-bottom: 0;
+}
+
+.route-editor-dialog__header strong {
+  color: #8fe3ff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.route-editor-dialog button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgb(117 191 255 / 22%);
+  border-radius: 4px;
+  color: #dff5ff;
+  background: rgb(9 30 52 / 76%);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.route-editor-dialog button:hover:not(:disabled) {
+  border-color: rgb(103 210 255 / 62%);
+  color: #ffffff;
+}
+
+.route-editor-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.route-editor-dialog .confirm:not(:disabled) {
+  border-color: rgb(65 196 255 / 78%);
+  color: #ffffff;
+  background: linear-gradient(135deg, rgb(20 154 255 / 88%), rgb(16 92 152 / 82%));
+}
+
+.route-editor-dialog__body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+  padding: 14px;
+  overflow: hidden;
+}
+
+.route-editor-dialog__points {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.route-editor-dialog__section-title {
+  color: rgb(143 227 255 / 82%);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.route-editor-dialog__point-option {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgb(117 191 255 / 16%);
+  border-radius: 6px;
+  text-align: left;
+  background: rgb(9 30 52 / 54%);
+}
+
+.route-editor-dialog__point-option.is-active {
+  border-color: rgb(86 216 255 / 72%);
+  background: rgb(17 57 92 / 82%);
+}
+
+.route-editor-dialog__point-option strong {
+  color: #8fe3ff;
+  font-size: 13px;
+}
+
+.route-editor-dialog__point-option span {
+  color: rgb(229 248 255 / 72%);
+  font-size: 12px;
+}
+
+.route-editor-dialog__detail {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid rgb(117 191 255 / 16%);
+  border-radius: 6px;
+  background: rgb(9 30 52 / 54%);
+}
+
+.route-editor-dialog__detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.route-editor-dialog__detail-head strong {
+  color: #8fe3ff;
+  font-size: 14px;
+}
+
+.route-editor-dialog__coords {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.route-editor-dialog__coords label {
+  min-width: 0;
+  color: rgb(229 248 255 / 82%);
+  font-size: 12px;
+}
+
+.route-editor-dialog__coords span {
+  display: block;
+  margin-bottom: 4px;
+  color: rgb(143 227 255 / 82%);
+}
+
+.route-editor-dialog__coords input {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid rgb(117 191 255 / 24%);
+  border-radius: 4px;
+  color: #ffffff;
+  background: rgb(4 20 39 / 86%);
+  font-size: 12px;
+}
+
+.route-editor-dialog__detail-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.route-editor-dialog__action-list {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.route-editor-dialog__action-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.route-editor-dialog__action-add {
+  display: flex;
+  gap: 8px;
+}
+
+.route-editor-dialog__action-item {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgb(117 191 255 / 16%);
+  border-radius: 4px;
+  background: rgb(4 20 39 / 72%);
+}
+
+.route-editor-dialog__action-item label {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.route-editor-dialog__action-item span {
+  color: rgb(229 248 255 / 72%);
+  font-size: 12px;
+}
+
+.route-editor-dialog__action-item select,
+.route-editor-dialog__action-item input {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid rgb(117 191 255 / 24%);
+  border-radius: 4px;
+  color: #ffffff;
+  background: rgb(4 20 39 / 86%);
+  font-size: 12px;
+}
+
+.route-action-dialog {
+  position: absolute;
+  inset: 0;
+  z-index: 34;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(1 8 17 / 42%);
+  backdrop-filter: blur(3px);
+}
+
+.route-action-dialog__panel {
+  width: min(360px, calc(100vw - 32px));
+  border: 1px solid rgb(65 196 255 / 42%);
+  border-radius: 8px;
+  color: #e5f8ff;
+  background:
+    linear-gradient(135deg, rgb(7 26 46 / 96%), rgb(5 14 27 / 92%)),
+    radial-gradient(circle at 18% 0%, rgb(28 158 255 / 18%), transparent 44%);
+  box-shadow:
+    inset 0 0 24px rgb(28 158 255 / 10%),
+    0 22px 58px rgb(0 0 0 / 36%);
+}
+
+.route-action-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border-bottom: 1px solid rgb(117 191 255 / 18%);
+}
+
+.route-action-dialog__header strong {
+  color: #8fe3ff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.route-action-dialog__header button,
+.route-action-dialog__item button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgb(117 191 255 / 22%);
+  border-radius: 4px;
+  color: #dff5ff;
+  background: rgb(9 30 52 / 76%);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.route-action-dialog__body {
+  padding: 14px;
+}
+
+.route-action-dialog__point {
+  min-height: 32px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid rgb(117 191 255 / 18%);
+  border-radius: 4px;
+  color: #8fe3ff;
+  background: rgb(9 30 52 / 54%);
+  font-size: 12px;
+}
+
+.route-action-dialog__field {
+  display: block;
+  margin-bottom: 12px;
+  color: rgb(229 248 255 / 82%);
+  font-size: 12px;
+}
+
+.route-action-dialog__field span {
+  display: block;
+  margin-bottom: 6px;
+  color: rgb(143 227 255 / 82%);
+}
+
+.route-action-dialog__field select,
+.route-action-dialog__field input {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid rgb(117 191 255 / 24%);
+  border-radius: 4px;
+  color: #ffffff;
+  background: rgb(4 20 39 / 86%);
+  font-size: 12px;
+}
+
+.route-action-dialog__add {
+  width: 100%;
+  min-height: 34px;
+  margin: 2px 0 12px;
+  border: 1px solid rgb(65 196 255 / 62%);
+  border-radius: 4px;
+  color: #ffffff;
+  background: linear-gradient(135deg, rgb(20 154 255 / 88%), rgb(16 92 152 / 82%));
+  cursor: pointer;
+}
+
+.route-action-dialog__add:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.route-action-dialog__list {
+  display: grid;
+  gap: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.route-action-dialog__list p {
+  margin: 4px 0 0;
+  color: rgb(229 248 255 / 64%);
+  font-size: 12px;
+}
+
+.route-action-dialog__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid rgb(117 191 255 / 16%);
+  border-radius: 4px;
+  background: rgb(9 30 52 / 54%);
+  font-size: 12px;
+}
+
+.route-action-dialog__item span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-action-dialog__json {
+  display: block;
+  margin-top: 12px;
+  color: rgb(229 248 255 / 82%);
+  font-size: 12px;
+}
+
+.route-action-dialog__json span {
+  display: block;
+  margin-bottom: 6px;
+  color: rgb(143 227 255 / 82%);
+}
+
+.route-action-dialog__json textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 8px;
+  resize: vertical;
+  border: 1px solid rgb(117 191 255 / 24%);
+  border-radius: 4px;
+  color: #ffffff;
+  background: rgb(4 20 39 / 86%);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.route-action-dialog__json-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.route-action-dialog__json-actions button {
+  min-height: 32px;
+  border: 1px solid rgb(117 191 255 / 22%);
+  border-radius: 4px;
+  color: #dff5ff;
+  background: rgb(9 30 52 / 76%);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.route-action-dialog__json-actions button:hover {
+  border-color: rgb(103 210 255 / 62%);
+  color: #ffffff;
 }
 
 .control-panel {

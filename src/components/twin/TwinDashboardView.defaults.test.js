@@ -94,8 +94,9 @@ test("TwinDashboardView pauses device lookat while route recording is active", (
   assert.match(twinDashboardViewSource, /if \(isRecordingPath\.value\) \{\s+pauseDeviceLookAt\(\);/);
 });
 
-test("TwinDashboardView hides the selected device HUD while route recording", () => {
-  assert.match(twinDashboardViewSource, /:show-device-hud="!isRecordingPath"/);
+test("TwinDashboardView keeps the selected device HUD visible while recording actions", () => {
+  assert.match(twinDashboardViewSource, /:show-device-hud="true"/);
+  assert.doesNotMatch(twinDashboardViewSource, /:show-device-hud="!isRecordingPath"/);
 });
 
 test("TwinDashboardView can test run recorded paths with optional loop mode", () => {
@@ -103,6 +104,67 @@ test("TwinDashboardView can test run recorded paths with optional loop mode", ()
   assert.match(twinDashboardViewSource, /function runRecordedPathPreview\(\)/);
   assert.match(twinDashboardViewSource, /instance\.pathMotion = createDevicePathMotion\(createRecordedPathDraft\(\)\)/);
   assert.match(twinDashboardViewSource, /closed: isRecordedPathClosed\.value/);
+});
+
+test("TwinDashboardView records optional robot actions for looped routes", () => {
+  assert.match(twinDashboardViewSource, /const isRecordedPathActionEnabled = ref\(false\);/);
+  assert.match(twinDashboardViewSource, /const recordedPathActions = ref\(\[\]\);/);
+  assert.match(twinDashboardViewSource, /const routeActionEditingPointIndex = ref\(null\);/);
+  assert.match(twinDashboardViewSource, /动作选项/);
+  assert.match(twinDashboardViewSource, /class="route-action-dialog"/);
+  assert.match(twinDashboardViewSource, /@pointerdown\.stop/);
+  assert.match(twinDashboardViewSource, /@click\.stop/);
+  assert.match(twinDashboardViewSource, /openRouteActionDialogForPoint\(recordedPathPoints\.value\.length - 1\)/);
+  assert.match(twinDashboardViewSource, /function addRecordedPathAction\(\)/);
+  assert.match(twinDashboardViewSource, /function serializeActivePointRouteActions\(\)/);
+  assert.match(twinDashboardViewSource, /function copyActivePointRouteActionsJson\(\)/);
+  assert.match(twinDashboardViewSource, /function pasteActivePointRouteActionsJson\(\)/);
+  assert.match(twinDashboardViewSource, /复制为 JSON/);
+  assert.match(twinDashboardViewSource, /粘贴 JSON/);
+  assert.match(twinDashboardViewSource, /function queueReachedRouteActions\(instance, previousProgress, nextProgress\)/);
+  assert.match(twinDashboardViewSource, /function startNextRouteAction\(instance, options = \{\}\)/);
+  assert.match(twinDashboardViewSource, /if \(options\.alignToPath !== false\) \{/);
+  assert.match(twinDashboardViewSource, /const sample = instance\.pathMotion\.sample\(nextAction\.progress\);/);
+  assert.match(twinDashboardViewSource, /instance\.model\.lookAt\(sample\.position\.clone\(\)\.add\(sample\.tangent\)\);/);
+  assert.match(twinDashboardViewSource, /const nextQueuedAction = instance\.routeActionState\.queue\[0\] \?\? null;/);
+  assert.match(twinDashboardViewSource, /alignToPath: nextQueuedAction\?\.progress !== activeAction\.progress,/);
+  assert.match(twinDashboardViewSource, /startRotationY: instance\.model\.rotation\.y/);
+  assert.match(twinDashboardViewSource, /const targetRotation = THREE\.MathUtils\.degToRad\(activeAction\.angle\);/);
+  assert.match(twinDashboardViewSource, /instance\.model\.rotation\.y = activeAction\.startRotationY \+ \(targetRotation \* progress\);/);
+  assert.doesNotMatch(twinDashboardViewSource, /DEVICE_HEADING_OFFSETS/);
+  assert.doesNotMatch(twinDashboardViewSource, /resolveDeviceHeadingOffset/);
+  assert.doesNotMatch(twinDashboardViewSource, /resolveDeviceModelHeadingRotation/);
+  assert.doesNotMatch(twinDashboardViewSource, /baseRotationY/);
+  assert.match(twinDashboardViewSource, /function updateActiveRouteAction\(instance, deltaSeconds\)/);
+  assert.match(twinDashboardViewSource, /type: "turn"/);
+  assert.match(twinDashboardViewSource, /type: "pause"/);
+  assert.match(twinDashboardViewSource, /actions: isRecordedPathActionEnabled\.value \? recordedPathActions\.value : \[\]/);
+});
+
+test("TwinDashboardView can edit the selected robot route and per-point actions", () => {
+  assert.match(twinDashboardViewSource, /const showRouteEditorDialog = ref\(false\);/);
+  assert.match(twinDashboardViewSource, /const routeEditorPointIndex = ref\(0\);/);
+  assert.match(twinDashboardViewSource, /编辑路线动作/);
+  assert.match(twinDashboardViewSource, /function openRouteEditorDialog\(\)/);
+  assert.match(twinDashboardViewSource, /function updateRecordedPathPointCoordinate\(pointIndex, coordinateIndex, value\)/);
+  assert.match(twinDashboardViewSource, /function selectRouteEditorPoint\(pointIndex\)/);
+  assert.match(twinDashboardViewSource, /function removeRecordedPathPoint\(pointIndex\)/);
+  assert.match(twinDashboardViewSource, /function addRouteEditorPointAction\(type = "turn"\)/);
+  assert.match(twinDashboardViewSource, /function updateRouteEditorPointActionType\(actionIndex, type\)/);
+  assert.match(twinDashboardViewSource, /function updateRouteEditorPointActionValue\(actionIndex, value\)/);
+  assert.match(twinDashboardViewSource, /function removeRouteEditorPointAction\(actionIndex\)/);
+  assert.match(twinDashboardViewSource, /function saveEditedRoute\(\)/);
+  assert.match(twinDashboardViewSource, /route-editor-dialog__points/);
+  assert.match(twinDashboardViewSource, /route-editor-dialog__detail/);
+  assert.match(twinDashboardViewSource, /route-editor-dialog__point-option/);
+  assert.match(twinDashboardViewSource, /route-editor-dialog__action-list/);
+  assert.match(twinDashboardViewSource, /route-editor-dialog__action-head/);
+  assert.match(twinDashboardViewSource, /新增转向/);
+  assert.match(twinDashboardViewSource, /新增暂停/);
+  assert.match(twinDashboardViewSource, /@change="updateRouteEditorPointActionType\(index, \$event\.target\.value\)"/);
+  assert.match(twinDashboardViewSource, /@input="updateRouteEditorPointActionValue\(index, \$event\.target\.value\)"/);
+  assert.match(twinDashboardViewSource, /@click="removeRouteEditorPointAction\(index\)"/);
+  assert.match(twinDashboardViewSource, /class="route-editor-dialog"/);
 });
 
 test("TwinDashboardView exposes separate multipliers for each device model type", () => {
@@ -176,11 +238,18 @@ test("TwinDashboardView lets clicking a scene device mirror the device list sele
   assert.match(twinDashboardViewSource, /\.route-recorder-panel/);
   assert.match(twinDashboardViewSource, /\.control-panel/);
   assert.match(twinDashboardViewSource, /function findDeviceIdFromEvent\(event\)/);
-  assert.match(twinDashboardViewSource, /raycaster\.intersectObjects\(\s*\[\.\.\.deviceSceneInstances\.values\(\)\]\.map\(\(instance\) => instance\.model\),\s*true,\s*\)/);
+  assert.match(twinDashboardViewSource, /const targetModels = sceneMode\.value === "inside"/);
+  assert.match(twinDashboardViewSource, /raycaster\.intersectObjects\(targetModels, true\)/);
   assert.match(twinDashboardViewSource, /function toggleDeviceSelection\(deviceId\)/);
   assert.match(twinDashboardViewSource, /clearSelectedDevice\(\)/);
   assert.match(twinDashboardViewSource, /selectDevice\(deviceId\)/);
   assert.match(twinDashboardViewSource, /if \(!isRecordingPath\.value\) \{/);
+});
+
+test("TwinDashboardView keeps outside 3D device instances scoped to outside devices", () => {
+  assert.match(twinDashboardViewSource, /const outsideOnlineDevices = computed\(\(\) => \(/);
+  assert.match(twinDashboardViewSource, /\(device\.sceneMode \?\? "outside"\) === "outside"/);
+  assert.match(twinDashboardViewSource, /const deviceSceneEntries = computed\(\(\) => buildDeviceSceneEntries\(outsideOnlineDevices\.value\)\);/);
 });
 
 test("TwinDashboardView shows a hand cursor over clickable scene objects", () => {
@@ -197,6 +266,20 @@ test("TwinDashboardView can switch between outside and prisonhouse inside scenes
   assert.match(twinDashboardViewSource, /const insideSceneGroup = new THREE\.Group\(\);/);
   assert.match(twinDashboardViewSource, /let insideSceneModel = null;/);
   assert.match(twinDashboardViewSource, /function ensureInsideSceneLoaded\(\)/);
+});
+
+test("TwinDashboardView loads an animated robot in the prison room scene", () => {
+  assert.match(twinDashboardViewSource, /const INSIDE_ROBOT_DEVICE_ID = "device-inside-robot";/);
+  assert.match(twinDashboardViewSource, /const INSIDE_ROBOT_URL = "\/glb\/device\/robot-walk\.glb";/);
+  assert.match(twinDashboardViewSource, /const INSIDE_ROBOT_DEF = Object\.freeze\(\{/);
+  assert.match(twinDashboardViewSource, /let insideRobotSceneInstance = null;/);
+  assert.match(twinDashboardViewSource, /function ensureInsideRobotLoaded\(\)/);
+  assert.match(twinDashboardViewSource, /loadModel\(\s*INSIDE_ROBOT_URL/);
+  assert.match(twinDashboardViewSource, /model\.userData\.deviceId = INSIDE_ROBOT_DEVICE_ID;/);
+  assert.match(twinDashboardViewSource, /model\.userData\.insideSceneRobot = true;/);
+  assert.match(twinDashboardViewSource, /insideRobotSceneInstance = createSceneDeviceInstance\(\{/);
+  assert.match(twinDashboardViewSource, /routeParent: insideSceneGroup/);
+  assert.match(twinDashboardViewSource, /syncInsideRobotOnlineState\(\);/);
 });
 
 test("TwinDashboardView enters the prisonhouse scene from building clicks and exposes a return action", () => {
@@ -241,10 +324,32 @@ test("TwinDashboardView transitions between outside and inside with consistent f
 test("TwinDashboardView disables outdoor hover and selection while inside the prisonhouse scene", () => {
   assert.match(twinDashboardViewSource, /if \(sceneMode\.value !== "outside"\) return null;/);
   assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside"\) \{\s+hoveredBuildingId\.value = null;\s+clearHoveredOutlineObjects\(\);\s+updateSceneCursor\(""\);\s+return;\s+\}/);
-  assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside" \|\| isSceneTransitionActive\.value\) \{\s+return;\s+\}/);
+  assert.match(twinDashboardViewSource, /if \(sceneMode\.value === "inside"\) \{\s+return;\s+\}/);
   assert.match(twinDashboardViewSource, /outsideSceneGroup\.visible = isOutside;/);
   assert.match(twinDashboardViewSource, /deviceSceneGroup\.visible = isOutside;/);
   assert.match(twinDashboardViewSource, /insideSceneGroup\.visible = !isOutside;/);
+  assert.match(twinDashboardViewSource, /watch\(sceneMode, \(\) => \{\s+syncSceneVisibility\(\);\s+clearSelectedDevice\(\);\s+\}\);/);
+});
+
+test("TwinDashboardView can record and preview routes for the prison room robot", () => {
+  assert.match(twinDashboardViewSource, /function getSelectedSceneDeviceInstance\(\)/);
+  assert.match(twinDashboardViewSource, /const instance = getSelectedSceneDeviceInstance\(\);/);
+  assert.match(twinDashboardViewSource, /instance\.pathMotion = createDevicePathMotion\(createRecordedPathDraft\(\)\);/);
+  assert.match(twinDashboardViewSource, /instance\.pathMotion = createDevicePathMotion\(nextPath\);/);
+  assert.match(twinDashboardViewSource, /clearDeviceRoute\(instance\);/);
+  assert.match(twinDashboardViewSource, /const hitPoint = hit\?\.point \?\? raycaster\.ray\.intersectPlane\(/);
+});
+
+test("TwinDashboardView projects the prison room robot model into the selected device HUD", () => {
+  assert.match(twinDashboardViewSource, /function getSceneDeviceInstance\(deviceId\)/);
+  assert.match(twinDashboardViewSource, /function resolveSelectedDeviceHudModel\(\)/);
+  assert.match(twinDashboardViewSource, /return getSelectedSceneDeviceInstance\(\)\?\.model \?\? null;/);
+  assert.match(twinDashboardViewSource, /const selectedModel = resolveSelectedDeviceHudModel\(\);/);
+  assert.match(twinDashboardViewSource, /const bounds = new THREE\.Box3\(\)\.setFromObject\(selectedModel\);/);
+  assert.match(
+    twinDashboardViewSource,
+    /if \(selectedDeviceId\.value === INSIDE_ROBOT_DEVICE_ID\) \{\s+deviceFocusTarget\.active = false;\s+deviceFocusTarget\.trackingDeviceId = null;\s+return;\s+\}/,
+  );
 });
 
 test("TwinDashboardView exposes configurable scene transition modes and parameters", () => {
