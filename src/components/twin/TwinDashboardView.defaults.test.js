@@ -152,6 +152,20 @@ test("TwinDashboardView organizes model controls with tabs and YAML persistence 
   assert.match(twinDashboardViewSource, /重置\{\{ activeControlPanelTabLabel \}\}/);
 });
 
+test("TwinDashboardView keeps camera tab fields in sync with the active camera", () => {
+  assert.match(twinDashboardViewSource, /function updateCameraVector\(kind, index, value\)/);
+  assert.match(twinDashboardViewSource, /camera\.position\.setComponent\(index, nextValue\)/);
+  assert.match(twinDashboardViewSource, /controls\.target\.setComponent\(index, nextValue\)/);
+  assert.match(twinDashboardViewSource, /position: camera \? camera\.position\.toArray\(\) : \[\.\.\.currentCameraPos\.value\]/);
+  assert.match(twinDashboardViewSource, /target: controls \? controls\.target\.toArray\(\) : \[\.\.\.currentCameraTarget\.value\]/);
+  assert.match(twinDashboardViewSource, /:value="currentCameraPos\[0\]"/);
+  assert.match(twinDashboardViewSource, /@input="updateCameraVector\('position', 0, \$event\.target\.value\)"/);
+  assert.match(twinDashboardViewSource, /:value="currentCameraTarget\[0\]"/);
+  assert.match(twinDashboardViewSource, /@input="updateCameraVector\('target', 0, \$event\.target\.value\)"/);
+  assert.doesNotMatch(twinDashboardViewSource, /:value="defaultCameraPos\[0\]"/);
+  assert.doesNotMatch(twinDashboardViewSource, /:value="defaultCameraTarget\[0\]"/);
+});
+
 test("TwinDashboardView lets clicking a scene device mirror the device list selection", () => {
   assert.match(twinDashboardViewSource, /ref="appShell"/);
   assert.match(twinDashboardViewSource, /appShell\.value\?\.addEventListener\("pointerdown", handleScenePointerDown, pathRecordingPointerOptions\)/);
@@ -193,6 +207,31 @@ test("TwinDashboardView enters the prisonhouse scene from building clicks and ex
   assert.match(twinDashboardViewSource, /await enterInsideScene\(buildingId\);/);
   assert.match(twinDashboardViewSource, /返回园区/);
   assert.match(twinDashboardViewSource, /@click="returnToOutsideScene"/);
+});
+
+test("TwinDashboardView switches outside and prison room from the HUD scene selector", () => {
+  assert.match(twinDashboardViewSource, /:scene-mode="sceneMode"/);
+  assert.match(twinDashboardViewSource, /:scene-transitioning="isSceneTransitionActive"/);
+  assert.match(twinDashboardViewSource, /@scene-change="handleHudSceneChange"/);
+  assert.match(twinDashboardViewSource, /async function handleHudSceneChange\(targetMode\)/);
+  assert.match(twinDashboardViewSource, /if \(targetMode === "inside"\) \{\s+await enterInsideScene\(null\);/);
+  assert.match(twinDashboardViewSource, /if \(targetMode === "outside"\) \{\s+await returnToOutsideScene\(\);/);
+});
+
+test("TwinDashboardView transitions between outside and inside with consistent fixed camera frames", () => {
+  assert.match(twinDashboardViewSource, /const INSIDE_SCENE_CAMERA_FRAME = Object\.freeze\(\{/);
+  assert.match(twinDashboardViewSource, /position: Object\.freeze\(\[29\.32, 54\.41, 38\.59\]\)/);
+  assert.match(twinDashboardViewSource, /target: Object\.freeze\(\[11\.52, 3\.96, 8\.1\]\)/);
+  assert.match(twinDashboardViewSource, /fov: 45/);
+  assert.match(twinDashboardViewSource, /near: 0\.1/);
+  assert.match(twinDashboardViewSource, /far: 1000/);
+  assert.match(twinDashboardViewSource, /function applyInsideSceneCameraProjection\(\)/);
+  assert.match(twinDashboardViewSource, /if \(targetMode === "inside"\) \{\s+const insideFrame = resolveInsideSceneCameraFrame\(\);/);
+  assert.match(twinDashboardViewSource, /if \(targetMode === "outside"\) \{\s+const outsideFrame = resolveOutsideSceneCameraFrame\(\);/);
+  assert.match(twinDashboardViewSource, /const easedProgress = easeSceneTransitionProgress\(sceneTransitionProgress\.value\);/);
+  assert.doesNotMatch(twinDashboardViewSource, /resolveBuildingTransitionTarget/);
+  assert.doesNotMatch(twinDashboardViewSource, /hasMidFrame/);
+  assert.doesNotMatch(twinDashboardViewSource, /midPosition/);
 });
 
 test("TwinDashboardView disables outdoor hover and selection while inside the prisonhouse scene", () => {

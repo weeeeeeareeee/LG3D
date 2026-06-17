@@ -19,7 +19,17 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  sceneMode: {
+    type: String,
+    default: "outside",
+  },
+  sceneTransitioning: {
+    type: Boolean,
+    default: false,
+  },
 });
+
+const emit = defineEmits(["scene-change"]);
 
 const centerInsetStyle = computed(() => ({
   left: props.showBusinessPanels ? "min(22vw, 410px)" : "16px",
@@ -57,7 +67,11 @@ const centerInsetStyle = computed(() => ({
       class="dashboard-hud__side dashboard-hud__side--right"
     >
       <aside class="dashboard-hud__right">
-        <SceneSelector />
+        <SceneSelector
+          :scene-mode="props.sceneMode"
+          :disabled="props.sceneTransitioning"
+          @scene-change="emit('scene-change', $event)"
+        />
         <TaskList />
         <DeviceList />
       </aside>

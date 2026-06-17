@@ -11,6 +11,8 @@ test("DashboardHud exposes toggle state for both side panels", () => {
   assert.match(dashboardHudSource, /const props = defineProps\(\{/);
   assert.match(dashboardHudSource, /showBusinessPanels:/);
   assert.match(dashboardHudSource, /showDeviceHud:/);
+  assert.match(dashboardHudSource, /sceneMode:/);
+  assert.match(dashboardHudSource, /sceneTransitioning:/);
 });
 
 test("DashboardHud gates both side panels behind the business dashboard prop", () => {
@@ -31,4 +33,11 @@ test("DashboardHud lets empty side-panel space pass clicks through to the scene"
 
 test("DashboardHud can hide the selected device HUD independently", () => {
   assert.match(dashboardHudSource, /<RobotInfoCard v-if="props\.showDeviceHud" \/>/);
+});
+
+test("DashboardHud forwards scene selector changes to the 3D scene", () => {
+  assert.match(dashboardHudSource, /const emit = defineEmits\(\["scene-change"\]\);/);
+  assert.match(dashboardHudSource, /:scene-mode="props\.sceneMode"/);
+  assert.match(dashboardHudSource, /:disabled="props\.sceneTransitioning"/);
+  assert.match(dashboardHudSource, /@scene-change="emit\('scene-change', \$event\)"/);
 });

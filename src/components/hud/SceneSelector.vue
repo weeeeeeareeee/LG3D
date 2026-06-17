@@ -1,8 +1,35 @@
 <script setup>
-import { ref } from "vue";
-import dashboardData from "./dashboardData.js";
+import { computed } from "vue";
 
-const selectedScene = ref(["一区", "生产车间", "3楼"]);
+const SCENE_OPTIONS = Object.freeze([
+  { value: "outside", label: "外景" },
+  { value: "inside", label: "监室" },
+]);
+
+const props = defineProps({
+  sceneMode: {
+    type: String,
+    default: "outside",
+  },
+  disabled: {
+    type: Boolean,
+    default: false,
+  },
+});
+
+const emit = defineEmits(["scene-change"]);
+
+const selectedScene = computed({
+  get() {
+    return [props.sceneMode];
+  },
+  set(value) {
+    const nextScene = Array.isArray(value) ? value.at(-1) : value;
+    if (nextScene) {
+      emit("scene-change", nextScene);
+    }
+  },
+});
 </script>
 
 <template>
@@ -13,7 +40,8 @@ const selectedScene = ref(["一区", "生产车间", "3楼"]);
       class="scene-selector__select"
       popper-class="scene-selector__popper"
       :teleported="false"
-      :options="dashboardData.scenes"
+      :disabled="props.disabled"
+      :options="SCENE_OPTIONS"
       separator="/"
       placeholder="请选择场景"
     />
@@ -214,4 +242,5 @@ const selectedScene = ref(["一区", "生产车间", "3楼"]);
 :global(.scene-selector__popper .el-cascader-node__postfix) {
   color: rgb(142 222 255 / 88%);
 }
+
 </style>

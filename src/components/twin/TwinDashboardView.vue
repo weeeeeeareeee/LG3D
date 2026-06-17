@@ -90,6 +90,13 @@ const cameraNear = ref(0.1);
 const cameraFar = ref(1000);
 const enableWall = false;
 const INSIDE_PRISONHOUSE_URL = "/glb/inside/prisonhouse.glb";
+const INSIDE_SCENE_CAMERA_FRAME = Object.freeze({
+  position: Object.freeze([29.32, 54.41, 38.59]),
+  target: Object.freeze([11.52, 3.96, 8.1]),
+  fov: 45,
+  near: 0.1,
+  far: 1000,
+});
 const SCENE_TRANSITION_MODES = ["push-fade", "fade", "scan"];
 const OUTSIDE_BASE_MODEL_URLS = [
   "/glb/outside/dimian.glb",
@@ -219,10 +226,6 @@ const sceneTransitionState = {
   endPosition: new THREE.Vector3(),
   endTarget: new THREE.Vector3(),
 };
-const sceneTransitionUpVector = new THREE.Vector3(0, 1, 0);
-const sceneTransitionTempA = new THREE.Vector3();
-const sceneTransitionTempB = new THREE.Vector3();
-const sceneTransitionTempC = new THREE.Vector3();
 const sceneTransitionTempD = new THREE.Vector3();
 
 function readStoredVector(key, fallback) {
@@ -235,10 +238,32 @@ function readStoredVector(key, fallback) {
   }
 }
 
-function updateVector(vectorRef, index, value) {
-  const next = [...vectorRef.value];
-  next[index] = Number.parseFloat(value) || 0;
-  vectorRef.value = next;
+function updateCameraVector(kind, index, value) {
+  const nextValue = Number.parseFloat(value);
+  if (!Number.isFinite(nextValue)) return;
+
+  if (kind === "position") {
+    if (camera) {
+      camera.position.setComponent(index, nextValue);
+    } else {
+      const next = [...currentCameraPos.value];
+      next[index] = nextValue;
+      currentCameraPos.value = next;
+    }
+  }
+
+  if (kind === "target") {
+    if (controls) {
+      controls.target.setComponent(index, nextValue);
+    } else {
+      const next = [...currentCameraTarget.value];
+      next[index] = nextValue;
+      currentCameraTarget.value = next;
+    }
+  }
+
+  controls?.update();
+  syncCurrentCameraSnapshot();
 }
 
 function resetCamera() {
@@ -246,6 +271,7 @@ function resetCamera() {
   camera.position.set(...defaultCameraPos.value);
   controls.target.set(...defaultCameraTarget.value);
   controls.update();
+  syncCurrentCameraSnapshot();
 }
 
 function saveCameraView() {
@@ -256,13 +282,14 @@ function saveCameraView() {
   defaultCameraTarget.value = target;
   localStorage.setItem("cameraPos", JSON.stringify(position));
   localStorage.setItem("cameraTarget", JSON.stringify(target));
+  syncCurrentCameraSnapshot();
 }
 
 function snapshotControlPanelSettings() {
   return {
     camera: {
-      position: [...defaultCameraPos.value],
-      target: [...defaultCameraTarget.value],
+      position: camera ? camera.position.toArray() : [...currentCameraPos.value],
+      target: controls ? controls.target.toArray() : [...currentCameraTarget.value],
       fov: cameraFov.value,
       near: cameraNear.value,
       far: cameraFar.value,
@@ -306,6 +333,8 @@ function applyControlPanelCategory(category, values) {
   if (category === "camera") {
     defaultCameraPos.value = [...values.position];
     defaultCameraTarget.value = [...values.target];
+    currentCameraPos.value = [...values.position];
+    currentCameraTarget.value = [...values.target];
     cameraFov.value = values.fov;
     cameraNear.value = values.near;
     cameraFar.value = values.far;
@@ -639,34 +668,24 @@ function ensureInsideSceneLoaded() {
 }
 
 function resolveInsideSceneCameraFrame() {
-  if (!insideSceneModel) {
-    return {
-      position: new THREE.Vector3(0, 18, 38),
-      target: new THREE.Vector3(0, 8, 0),
-    };
-  }
-
-  insideSceneModel.updateWorldMatrix(true, true);
-  const bounds = new THREE.Box3().setFromObject(insideSceneModel);
-  if (bounds.isEmpty()) {
-    return {
-      position: new THREE.Vector3(0, 18, 38),
-      target: new THREE.Vector3(0, 8, 0),
-    };
-  }
-
-  const center = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3());
-  const maxDimension = Math.max(size.x, size.y, size.z, 1);
-
   return {
-    position: new THREE.Vector3(
-      center.x + maxDimension * 0.55,
-      center.y + maxDimension * 0.4,
-      center.z + maxDimension * 0.95,
-    ),
-    target: center.clone(),
+    position: new THREE.Vector3(...INSIDE_SCENE_CAMERA_FRAME.position),
+    target: new THREE.Vector3(...INSIDE_SCENE_CAMERA_FRAME.target),
   };
+}
+
+function applyInsideSceneCameraProjection() {
+  if (!camera) {
+    return;
+  }
+
+  camera.fov = INSIDE_SCENE_CAMERA_FRAME.fov;
+  camera.near = INSIDE_SCENE_CAMERA_FRAME.near;
+  camera.far = INSIDE_SCENE_CAMERA_FRAME.far;
+  camera.updateProjectionMatrix();
+  cameraFov.value = INSIDE_SCENE_CAMERA_FRAME.fov;
+  cameraNear.value = INSIDE_SCENE_CAMERA_FRAME.near;
+  cameraFar.value = INSIDE_SCENE_CAMERA_FRAME.far;
 }
 
 function focusInsideScene() {
@@ -675,41 +694,11 @@ function focusInsideScene() {
   }
 
   const frame = resolveInsideSceneCameraFrame();
+  applyInsideSceneCameraProjection();
   camera.position.copy(frame.position);
   controls.target.copy(frame.target);
   controls.update();
-}
-
-function resolveBuildingTransitionTarget(buildingId) {
-  const building = buildingId ? interactiveBuildings.get(buildingId) : null;
-  if (!building?.root) {
-    return null;
-  }
-
-  const bounds = new THREE.Box3().setFromObject(building.root);
-  if (bounds.isEmpty()) {
-    return null;
-  }
-
-  const center = bounds.getCenter(sceneTransitionTempA);
-  const startPosition = camera.position.clone();
-  const direction = sceneTransitionTempB.subVectors(center, startPosition);
-
-  if (direction.lengthSq() <= 0.0001) {
-    direction.set(0, 0, -1);
-  } else {
-    direction.normalize();
-  }
-
-  const heightOffset = sceneTransitionTempC.copy(sceneTransitionUpVector)
-    .multiplyScalar(sceneTransitionPushHeight.value);
-
-  return {
-    position: startPosition.clone()
-      .add(direction.multiplyScalar(sceneTransitionPushDistance.value))
-      .add(heightOffset),
-    target: center.clone(),
-  };
+  syncCurrentCameraSnapshot();
 }
 
 function applySceneModeFrame(mode) {
@@ -725,17 +714,15 @@ function applySceneModeFrame(mode) {
   resetCamera();
 }
 
-function prepareSceneTransitionFrames(targetMode, options = {}) {
+function prepareSceneTransitionFrames(targetMode) {
   sceneTransitionState.startPosition.copy(camera.position);
   sceneTransitionState.startTarget.copy(controls.target);
 
-  if (targetMode === "inside" && sceneTransitionMode.value === "push-fade") {
-    const buildingFrame = resolveBuildingTransitionTarget(options.buildingId ?? null);
-    if (buildingFrame) {
-      sceneTransitionState.endPosition.copy(buildingFrame.position);
-      sceneTransitionState.endTarget.copy(buildingFrame.target);
-      return;
-    }
+  if (targetMode === "inside") {
+    const insideFrame = resolveInsideSceneCameraFrame();
+    sceneTransitionState.endPosition.copy(insideFrame.position);
+    sceneTransitionState.endTarget.copy(insideFrame.target);
+    return;
   }
 
   if (targetMode === "outside") {
@@ -745,9 +732,8 @@ function prepareSceneTransitionFrames(targetMode, options = {}) {
     return;
   }
 
-  const insideFrame = resolveInsideSceneCameraFrame();
-  sceneTransitionState.endPosition.copy(insideFrame.position);
-  sceneTransitionState.endTarget.copy(insideFrame.target);
+  sceneTransitionState.endPosition.copy(sceneTransitionState.startPosition);
+  sceneTransitionState.endTarget.copy(sceneTransitionState.startTarget);
 }
 
 function applySceneTransitionFrame() {
@@ -755,17 +741,11 @@ function applySceneTransitionFrame() {
     return;
   }
 
-  if (sceneTransitionState.switchApplied) {
-    return;
-  }
-
   if (sceneTransitionMode.value !== "push-fade") {
     return;
   }
 
-  const easedProgress = easeSceneTransitionProgress(
-    Math.min(sceneTransitionProgress.value * 2, 1),
-  );
+  const easedProgress = easeSceneTransitionProgress(sceneTransitionProgress.value);
 
   sceneTransitionTempD.lerpVectors(
     sceneTransitionState.startPosition,
@@ -781,6 +761,13 @@ function applySceneTransitionFrame() {
 }
 
 function finishSceneTransition() {
+  if (sceneTransitionMode.value === "push-fade" && camera && controls) {
+    camera.position.copy(sceneTransitionState.endPosition);
+    controls.target.copy(sceneTransitionState.endTarget);
+    controls.update();
+    syncCurrentCameraSnapshot();
+  }
+
   isSceneTransitionActive.value = false;
   sceneTransitionProgress.value = 0;
   sceneTransitionTargetMode.value = null;
@@ -1354,6 +1341,21 @@ async function returnToOutsideScene() {
   await runSceneTransition("outside");
 }
 
+async function handleHudSceneChange(targetMode) {
+  if (targetMode === sceneMode.value || isSceneTransitionActive.value) {
+    return;
+  }
+
+  if (targetMode === "inside") {
+    await enterInsideScene(null);
+    return;
+  }
+
+  if (targetMode === "outside") {
+    await returnToOutsideScene();
+  }
+}
+
 async function handleScenePointerDown(event) {
   if (event.button !== 0) {
     return;
@@ -1627,7 +1629,11 @@ function animate() {
       sceneTransitionState.switchApplied = true;
       sceneMode.value = targetMode;
       syncSceneVisibility();
-      applySceneModeFrame(targetMode);
+      if (sceneTransitionMode.value !== "push-fade") {
+        applySceneModeFrame(targetMode);
+      } else if (targetMode === "inside") {
+        applyInsideSceneCameraProjection();
+      }
     }
 
     applySceneTransitionFrame();
@@ -1832,6 +1838,9 @@ onBeforeUnmount(disposeScene);
     <DashboardHud
       :show-business-panels="showBusinessPanels"
       :show-device-hud="!isRecordingPath"
+      :scene-mode="sceneMode"
+      :scene-transitioning="isSceneTransitionActive"
+      @scene-change="handleHudSceneChange"
     />
 
     <button
@@ -1997,24 +2006,24 @@ onBeforeUnmount(disposeScene);
               <label>X</label>
               <input
                 type="number"
-                :value="defaultCameraPos[0]"
-                @input="updateVector(defaultCameraPos, 0, $event.target.value)"
+                :value="currentCameraPos[0]"
+                @input="updateCameraVector('position', 0, $event.target.value)"
               >
             </div>
             <div class="axis-field">
               <label>Y</label>
               <input
                 type="number"
-                :value="defaultCameraPos[1]"
-                @input="updateVector(defaultCameraPos, 1, $event.target.value)"
+                :value="currentCameraPos[1]"
+                @input="updateCameraVector('position', 1, $event.target.value)"
               >
             </div>
             <div class="axis-field">
               <label>Z</label>
               <input
                 type="number"
-                :value="defaultCameraPos[2]"
-                @input="updateVector(defaultCameraPos, 2, $event.target.value)"
+                :value="currentCameraPos[2]"
+                @input="updateCameraVector('position', 2, $event.target.value)"
               >
             </div>
           </div>
@@ -2028,8 +2037,8 @@ onBeforeUnmount(disposeScene);
               <input
                 type="number"
                 step="0.01"
-                :value="defaultCameraTarget[0]"
-                @input="updateVector(defaultCameraTarget, 0, $event.target.value)"
+                :value="currentCameraTarget[0]"
+                @input="updateCameraVector('target', 0, $event.target.value)"
               >
             </div>
             <div class="axis-field">
@@ -2037,8 +2046,8 @@ onBeforeUnmount(disposeScene);
               <input
                 type="number"
                 step="0.01"
-                :value="defaultCameraTarget[1]"
-                @input="updateVector(defaultCameraTarget, 1, $event.target.value)"
+                :value="currentCameraTarget[1]"
+                @input="updateCameraVector('target', 1, $event.target.value)"
               >
             </div>
             <div class="axis-field">
@@ -2046,8 +2055,8 @@ onBeforeUnmount(disposeScene);
               <input
                 type="number"
                 step="0.01"
-                :value="defaultCameraTarget[2]"
-                @input="updateVector(defaultCameraTarget, 2, $event.target.value)"
+                :value="currentCameraTarget[2]"
+                @input="updateCameraVector('target', 2, $event.target.value)"
               >
             </div>
           </div>
