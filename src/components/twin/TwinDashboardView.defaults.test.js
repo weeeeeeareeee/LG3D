@@ -105,14 +105,22 @@ test("TwinDashboardView can test run recorded paths with optional loop mode", ()
   assert.match(twinDashboardViewSource, /closed: isRecordedPathClosed\.value/);
 });
 
-test("TwinDashboardView exposes a multiplier for all device model scales", () => {
-  assert.match(twinDashboardViewSource, /const deviceScaleMultiplier = ref\(1\);/);
-  assert.match(twinDashboardViewSource, /设备倍率/);
+test("TwinDashboardView exposes separate multipliers for each device model type", () => {
+  assert.match(twinDashboardViewSource, /const robotScaleMultiplier = ref\(1\);/);
+  assert.match(twinDashboardViewSource, /const dogScaleMultiplier = ref\(1\);/);
+  assert.match(twinDashboardViewSource, /const uavScaleMultiplier = ref\(1\);/);
+  assert.match(twinDashboardViewSource, /机器人倍率/);
+  assert.match(twinDashboardViewSource, /机器狗倍率/);
+  assert.match(twinDashboardViewSource, /无人机倍率/);
   assert.match(twinDashboardViewSource, /min="0\.2"[\s\S]*max="10"[\s\S]*step="0\.05"/);
-  assert.match(twinDashboardViewSource, /function resolveDeviceDisplayScale\(baseScale\)/);
+  assert.match(twinDashboardViewSource, /function resolveDeviceScaleMultiplier\(deviceType\)/);
+  assert.match(twinDashboardViewSource, /function resolveDeviceDisplayScale\(baseScale, deviceType\)/);
   assert.match(twinDashboardViewSource, /baseScale: entry\.scale/);
-  assert.match(twinDashboardViewSource, /watch\(deviceScaleMultiplier/);
-  assert.doesNotMatch(twinDashboardViewSource, /deviceType === "robot"/);
+  assert.match(twinDashboardViewSource, /deviceType: entry\.type/);
+  assert.match(twinDashboardViewSource, /watch\(\[robotScaleMultiplier, dogScaleMultiplier, uavScaleMultiplier\]/);
+  assert.match(twinDashboardViewSource, /deviceType === "robot"/);
+  assert.match(twinDashboardViewSource, /deviceType === "dog"/);
+  assert.match(twinDashboardViewSource, /deviceType === "uav"/);
 });
 
 test("TwinDashboardView uses yun hdr as the environment texture", () => {
@@ -123,6 +131,25 @@ test("TwinDashboardView uses yun hdr as the environment texture", () => {
 test("TwinDashboardView allows the model control panel to scroll", () => {
   assert.match(twinDashboardViewSource, /max-height: calc\(100vh - 40px\);/);
   assert.match(twinDashboardViewSource, /overflow-y: auto;/);
+});
+
+test("TwinDashboardView organizes model controls with tabs and YAML persistence actions", () => {
+  assert.match(twinDashboardViewSource, /CONTROL_PANEL_TABS/);
+  assert.match(twinDashboardViewSource, /const activeControlPanelTab = ref\(CONTROL_PANEL_TABS\[0\]\.id\);/);
+  assert.match(twinDashboardViewSource, /class="control-tabs"/);
+  assert.match(twinDashboardViewSource, /v-for="tab in CONTROL_PANEL_TABS"/);
+  assert.match(twinDashboardViewSource, /activeControlPanelTab === 'camera'/);
+  assert.match(twinDashboardViewSource, /activeControlPanelTab === 'device'/);
+  assert.match(twinDashboardViewSource, /activeControlPanelTab === 'material'/);
+  assert.match(twinDashboardViewSource, /activeControlPanelTab === 'transition'/);
+  assert.match(twinDashboardViewSource, /activeControlPanelTab === 'outline'/);
+  assert.match(twinDashboardViewSource, /loadControlPanelSettings/);
+  assert.match(twinDashboardViewSource, /\/config\/control-panel-settings\.yaml/);
+  assert.match(twinDashboardViewSource, /\/api\/control-panel-settings/);
+  assert.match(twinDashboardViewSource, /saveControlPanelCategory\(activeControlPanelTab\)/);
+  assert.match(twinDashboardViewSource, /resetControlPanelCategory\(activeControlPanelTab\)/);
+  assert.match(twinDashboardViewSource, /保存\{\{ activeControlPanelTabLabel \}\}/);
+  assert.match(twinDashboardViewSource, /重置\{\{ activeControlPanelTabLabel \}\}/);
 });
 
 test("TwinDashboardView lets clicking a scene device mirror the device list selection", () => {

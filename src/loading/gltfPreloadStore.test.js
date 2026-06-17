@@ -39,3 +39,20 @@ test("createGltfPreloadStore instantiate returns cloned scenes from cached gltf"
   assert.deepEqual(first, { url: "/bar.glb", token: 1, cloned: true });
   assert.deepEqual(second, { url: "/bar.glb", token: 1, cloned: true });
 });
+
+test("createGltfPreloadStore instantiateWithAnimations returns cloned scene and clips", async () => {
+  const clips = [{ name: "walk" }];
+  const store = createGltfPreloadStore({
+    load(url) {
+      return Promise.resolve({ scene: { url, token: 2 }, animations: clips });
+    },
+    clone(scene) {
+      return { ...scene, cloned: true };
+    },
+  });
+
+  const instance = await store.instantiateWithAnimations("/walk.glb");
+
+  assert.deepEqual(instance.scene, { url: "/walk.glb", token: 2, cloned: true });
+  assert.equal(instance.animations, clips);
+});

@@ -2,7 +2,7 @@ export const DEVICE_MODEL_DEFS = Object.freeze([
   {
     id: "scene-device-robot",
     type: "robot",
-    url: "/glb/device/robot.glb",
+    url: "/glb/device/robot-walk.glb",
     position: [-0.708, 0.042, 1.869],
     rotation: [0, Math.PI * 0.12, 0],
     scale: 0.6,

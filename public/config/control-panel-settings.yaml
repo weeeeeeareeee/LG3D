@@ -1,0 +1,36 @@
+# LG3D control panel settings
+# This file is read by the frontend and updated by the Vite dev server.
+camera:
+  position: [-60, 70, 210]
+  target: [0, 0, 0]
+  fov: 45
+  near: 0.1
+  far: 1000
+device:
+  robotScaleMultiplier: 5
+  dogScaleMultiplier: 1
+  uavScaleMultiplier: 1
+material:
+  wallColor: "#43a4fe"
+  wallOpacity: 0.7
+  scanColor: "#00aaff"
+  scanSpeed: 0.2
+  scanWidth: 0.02
+  scanInterval: 1
+  exposure: 1
+transition:
+  mode: "push-fade"
+  durationMs: 1200
+  overlayIntensity: 0.72
+  easePower: 2.2
+  pushDistance: 12
+  pushHeight: 5
+  scanWidth: 0.18
+  scanSpeed: 1
+outline:
+  visibleEdgeColor: "#4d57fd"
+  hiddenEdgeColor: "#8a90f3"
+  edgeGlow: 2
+  edgeThickness: 1
+  edgeStrength: 4
+  pulsePeriod: 100

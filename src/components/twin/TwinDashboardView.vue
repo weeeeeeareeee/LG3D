@@ -55,6 +55,14 @@ import {
 } from "./devicePathRecording.js";
 import { createDevicePathTube } from "./devicePathTube.js";
 import { buildDeviceSceneEntries } from "./deviceSceneLayout.js";
+import {
+  CONTROL_PANEL_TABS,
+  DEFAULT_CONTROL_PANEL_SETTINGS,
+  cloneControlPanelSettings,
+  getControlPanelTabLabel,
+  mergeControlPanelSettings,
+  parseControlPanelSettingsYaml,
+} from "./controlPanelSettings.js";
 
 defineEmits(["logout"]);
 
@@ -64,6 +72,10 @@ const showBusinessPanels = ref(true);
 const showModelControls = ref(false);
 const showRouteRecorderPanel = ref(false);
 const showCameraSnapshotPanel = ref(false);
+const activeControlPanelTab = ref(CONTROL_PANEL_TABS[0].id);
+const controlPanelSaveStatus = ref("");
+const isSavingControlPanelSettings = ref(false);
+const savedControlPanelSettings = ref(cloneControlPanelSettings());
 const exposure = ref(1.0);
 
 const wallColor = ref("#43a4fe");
@@ -119,14 +131,18 @@ const defaultCameraPos = ref(readStoredVector("cameraPos", [-60, 70, 210]));
 const defaultCameraTarget = ref(readStoredVector("cameraTarget", [0, 0, 0]));
 const currentCameraPos = ref([0, 0, 0]);
 const currentCameraTarget = ref([0, 0, 0]);
-const deviceScaleMultiplier = ref(1);
+const robotScaleMultiplier = ref(1);
+const dogScaleMultiplier = ref(1);
+const uavScaleMultiplier = ref(1);
 const isRecordingPath = ref(false);
 const recordedPathPoints = ref([]);
 const isRecordedPathClosed = ref(false);
 const routeRecordMessage = ref("开启后点击场景地面打点");
 
 const cameraNearLabel = computed(() => cameraNear.value.toFixed(1));
-const deviceScaleMultiplierLabel = computed(() => deviceScaleMultiplier.value.toFixed(2));
+const robotScaleMultiplierLabel = computed(() => robotScaleMultiplier.value.toFixed(2));
+const dogScaleMultiplierLabel = computed(() => dogScaleMultiplier.value.toFixed(2));
+const uavScaleMultiplierLabel = computed(() => uavScaleMultiplier.value.toFixed(2));
 const exposureLabel = computed(() => exposure.value.toFixed(2));
 const wallOpacityLabel = computed(() => wallOpacity.value.toFixed(1));
 const scanSpeedLabel = computed(() => scanSpeed.value.toFixed(2));
@@ -143,6 +159,9 @@ const sceneTransitionPushDistanceLabel = computed(() => sceneTransitionPushDista
 const sceneTransitionPushHeightLabel = computed(() => sceneTransitionPushHeight.value.toFixed(1));
 const sceneTransitionScanWidthLabel = computed(() => sceneTransitionScanWidth.value.toFixed(2));
 const sceneTransitionScanSpeedLabel = computed(() => sceneTransitionScanSpeed.value.toFixed(2));
+const activeControlPanelTabLabel = computed(() => (
+  getControlPanelTabLabel(activeControlPanelTab.value)
+));
 const sceneTransitionOverlayStyle = computed(() => {
   const progress = sceneTransitionProgress.value;
   const midpointFade = 1 - Math.abs(progress - 0.5) * 2;
@@ -237,6 +256,165 @@ function saveCameraView() {
   defaultCameraTarget.value = target;
   localStorage.setItem("cameraPos", JSON.stringify(position));
   localStorage.setItem("cameraTarget", JSON.stringify(target));
+}
+
+function snapshotControlPanelSettings() {
+  return {
+    camera: {
+      position: [...defaultCameraPos.value],
+      target: [...defaultCameraTarget.value],
+      fov: cameraFov.value,
+      near: cameraNear.value,
+      far: cameraFar.value,
+    },
+    device: {
+      robotScaleMultiplier: robotScaleMultiplier.value,
+      dogScaleMultiplier: dogScaleMultiplier.value,
+      uavScaleMultiplier: uavScaleMultiplier.value,
+    },
+    material: {
+      wallColor: wallColor.value,
+      wallOpacity: wallOpacity.value,
+      scanColor: scanColor.value,
+      scanSpeed: scanSpeed.value,
+      scanWidth: scanWidth.value,
+      scanInterval: scanInterval.value,
+      exposure: exposure.value,
+    },
+    transition: {
+      mode: sceneTransitionMode.value,
+      durationMs: sceneTransitionDurationMs.value,
+      overlayIntensity: sceneTransitionOverlayIntensity.value,
+      easePower: sceneTransitionEasePower.value,
+      pushDistance: sceneTransitionPushDistance.value,
+      pushHeight: sceneTransitionPushHeight.value,
+      scanWidth: sceneTransitionScanWidth.value,
+      scanSpeed: sceneTransitionScanSpeed.value,
+    },
+    outline: {
+      visibleEdgeColor: outlineVisibleEdgeColor.value,
+      hiddenEdgeColor: outlineHiddenEdgeColor.value,
+      edgeGlow: outlineEdgeGlow.value,
+      edgeThickness: outlineEdgeThickness.value,
+      edgeStrength: outlineEdgeStrength.value,
+      pulsePeriod: outlinePulsePeriod.value,
+    },
+  };
+}
+
+function applyControlPanelCategory(category, values) {
+  if (category === "camera") {
+    defaultCameraPos.value = [...values.position];
+    defaultCameraTarget.value = [...values.target];
+    cameraFov.value = values.fov;
+    cameraNear.value = values.near;
+    cameraFar.value = values.far;
+    resetCamera();
+    return;
+  }
+
+  if (category === "device") {
+    robotScaleMultiplier.value = values.robotScaleMultiplier;
+    dogScaleMultiplier.value = values.dogScaleMultiplier;
+    uavScaleMultiplier.value = values.uavScaleMultiplier;
+    applyDeviceScaleMultiplier();
+    return;
+  }
+
+  if (category === "material") {
+    wallColor.value = values.wallColor;
+    wallOpacity.value = values.wallOpacity;
+    scanColor.value = values.scanColor;
+    scanSpeed.value = values.scanSpeed;
+    scanWidth.value = values.scanWidth;
+    scanInterval.value = values.scanInterval;
+    exposure.value = values.exposure;
+    return;
+  }
+
+  if (category === "transition") {
+    sceneTransitionMode.value = values.mode;
+    sceneTransitionDurationMs.value = values.durationMs;
+    sceneTransitionOverlayIntensity.value = values.overlayIntensity;
+    sceneTransitionEasePower.value = values.easePower;
+    sceneTransitionPushDistance.value = values.pushDistance;
+    sceneTransitionPushHeight.value = values.pushHeight;
+    sceneTransitionScanWidth.value = values.scanWidth;
+    sceneTransitionScanSpeed.value = values.scanSpeed;
+    return;
+  }
+
+  if (category === "outline") {
+    outlineVisibleEdgeColor.value = values.visibleEdgeColor;
+    outlineHiddenEdgeColor.value = values.hiddenEdgeColor;
+    outlineEdgeGlow.value = values.edgeGlow;
+    outlineEdgeThickness.value = values.edgeThickness;
+    outlineEdgeStrength.value = values.edgeStrength;
+    outlinePulsePeriod.value = values.pulsePeriod;
+  }
+}
+
+function applyControlPanelSettings(settings) {
+  Object.keys(DEFAULT_CONTROL_PANEL_SETTINGS).forEach((category) => {
+    applyControlPanelCategory(category, settings[category]);
+  });
+}
+
+async function loadControlPanelSettings() {
+  try {
+    const response = await fetch("/config/control-panel-settings.yaml", {
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const settings = parseControlPanelSettingsYaml(await response.text());
+    savedControlPanelSettings.value = settings;
+    applyControlPanelSettings(settings);
+    controlPanelSaveStatus.value = "已载入 YAML 参数";
+  } catch (error) {
+    console.warn("Failed to load control panel settings", error);
+    controlPanelSaveStatus.value = "未能载入 YAML，已使用默认参数";
+  }
+}
+
+async function saveControlPanelCategory(category) {
+  isSavingControlPanelSettings.value = true;
+  controlPanelSaveStatus.value = `正在保存${getControlPanelTabLabel(category)}参数...`;
+
+  try {
+    const snapshot = snapshotControlPanelSettings();
+    const nextSettings = mergeControlPanelSettings(savedControlPanelSettings.value, {
+      [category]: snapshot[category],
+    });
+
+    const response = await fetch("/api/control-panel-settings", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(nextSettings),
+    });
+
+    if (!response.ok) {
+      throw new Error(await response.text());
+    }
+
+    savedControlPanelSettings.value = nextSettings;
+    controlPanelSaveStatus.value = `${getControlPanelTabLabel(category)}参数已保存到 YAML`;
+  } catch (error) {
+    console.error("Failed to save control panel settings", error);
+    controlPanelSaveStatus.value = `${getControlPanelTabLabel(category)}参数保存失败`;
+  } finally {
+    isSavingControlPanelSettings.value = false;
+  }
+}
+
+function resetControlPanelCategory(category) {
+  const defaults = cloneControlPanelSettings(DEFAULT_CONTROL_PANEL_SETTINGS);
+  applyControlPanelCategory(category, defaults[category]);
+  controlPanelSaveStatus.value = `${getControlPanelTabLabel(category)}参数已重置为默认值`;
 }
 
 function easeSceneTransitionProgress(value) {
@@ -389,14 +567,14 @@ function loadModel(
   parent = scene,
   onComplete = null,
 ) {
-  gltfPreloadStore.instantiate(url).then((model) => {
+  gltfPreloadStore.instantiateWithAnimations(url).then(({ scene: model, animations }) => {
     model.position.set(...position);
     model.scale.setScalar(scale);
     parent.add(model);
-    onComplete?.(null, model);
+    onComplete?.(null, model, animations);
   }).catch((error) => {
     console.error(`Failed to load model: ${url}`, error);
-    onComplete?.(error, null);
+    onComplete?.(error, null, []);
   });
 }
 
@@ -612,12 +790,6 @@ function finishSceneTransition() {
   sceneTransitionState.resolve = null;
 }
 
-function applySceneTransitionSwitch(targetMode) {
-  sceneMode.value = targetMode;
-  syncSceneVisibility();
-  applySceneModeFrame(targetMode);
-}
-
 async function runSceneTransition(targetMode, options = {}) {
   if (isSceneTransitionActive.value || sceneMode.value === targetMode) return;
 
@@ -647,6 +819,8 @@ const pathRecordingPickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function clearDeviceSceneInstances() {
   deviceSceneInstances.forEach((instance) => {
     clearDeviceRoute(instance);
+    instance.animationMixer?.stopAllAction();
+    instance.animationMixer?.uncacheRoot(instance.model);
     const { model } = instance;
     deviceSceneGroup.remove(model);
   });
@@ -685,14 +859,42 @@ function syncSelectedDeviceRoute() {
   });
 }
 
-function resolveDeviceDisplayScale(baseScale) {
-  return baseScale * deviceScaleMultiplier.value;
+function resolveDeviceScaleMultiplier(deviceType) {
+  if (deviceType === "robot") {
+    return robotScaleMultiplier.value;
+  }
+
+  if (deviceType === "dog") {
+    return dogScaleMultiplier.value;
+  }
+
+  if (deviceType === "uav") {
+    return uavScaleMultiplier.value;
+  }
+
+  return 1;
+}
+
+function resolveDeviceDisplayScale(baseScale, deviceType) {
+  return baseScale * resolveDeviceScaleMultiplier(deviceType);
 }
 
 function applyDeviceScaleMultiplier() {
   deviceSceneInstances.forEach((instance) => {
-    instance.model.scale.setScalar(resolveDeviceDisplayScale(instance.baseScale));
+    instance.model.scale.setScalar(resolveDeviceDisplayScale(instance.baseScale, instance.deviceType));
   });
+}
+
+function createDeviceAnimationMixer(model, animations = []) {
+  if (!animations.length) {
+    return null;
+  }
+
+  const mixer = new THREE.AnimationMixer(model);
+  animations.forEach((clip) => {
+    mixer.clipAction(clip).play();
+  });
+  return mixer;
 }
 
 function addPathRecordingGround() {
@@ -883,7 +1085,7 @@ function syncDeviceSceneInstances(entries) {
   clearDeviceSceneInstances();
 
   entries.forEach((entry) => {
-    loadModel(entry.url, entry.position, resolveDeviceDisplayScale(entry.scale), deviceSceneGroup, (error, model) => {
+    loadModel(entry.url, entry.position, resolveDeviceDisplayScale(entry.scale, entry.type), deviceSceneGroup, (error, model, animations = []) => {
       if (syncToken !== deviceSceneSyncToken) {
         if (model) {
           deviceSceneGroup.remove(model);
@@ -904,6 +1106,7 @@ function syncDeviceSceneInstances(entries) {
       const hudAnchorLocal = model.worldToLocal(anchorWorld.clone());
       const pathMotion = entry.path ? createDevicePathMotion(entry.path) : null;
       const initialSample = pathMotion?.sample(0) ?? null;
+      const animationMixer = createDeviceAnimationMixer(model, animations);
 
       if (initialSample) {
         model.position.copy(initialSample.position);
@@ -914,9 +1117,11 @@ function syncDeviceSceneInstances(entries) {
         model,
         hudAnchorLocal,
         baseScale: entry.scale,
+        deviceType: entry.type,
         pathMotion,
         progress: 0,
         routeMesh: null,
+        animationMixer,
       });
 
       syncSelectedDeviceRoute();
@@ -1433,6 +1638,8 @@ function animate() {
   }
 
   deviceSceneInstances.forEach((instance) => {
+    instance.animationMixer?.update(deltaSeconds);
+
     if (!instance.pathMotion) {
       return;
     }
@@ -1541,7 +1748,7 @@ watch([cameraFov, cameraNear, cameraFar], () => {
   camera.updateProjectionMatrix();
 });
 
-watch(deviceScaleMultiplier, () => {
+watch([robotScaleMultiplier, dogScaleMultiplier, uavScaleMultiplier], () => {
   applyDeviceScaleMultiplier();
 });
 
@@ -1606,6 +1813,7 @@ watch(selectedDeviceSceneEntry, (entry) => {
 
 onMounted(async () => {
   await nextTick();
+  await loadControlPanelSettings();
   initScene();
 });
 
@@ -1758,333 +1966,422 @@ onBeforeUnmount(disposeScene);
       v-show="showModelControls"
       class="control-panel"
     >
-      <h3>相机参数</h3>
-      <div class="sub-label">
-        位置
-      </div>
-      <div class="axis-row">
-        <div class="axis-field">
-          <label>X</label>
-          <input
-            type="number"
-            :value="defaultCameraPos[0]"
-            @input="updateVector(defaultCameraPos, 0, $event.target.value)"
-          >
-        </div>
-        <div class="axis-field">
-          <label>Y</label>
-          <input
-            type="number"
-            :value="defaultCameraPos[1]"
-            @input="updateVector(defaultCameraPos, 1, $event.target.value)"
-          >
-        </div>
-        <div class="axis-field">
-          <label>Z</label>
-          <input
-            type="number"
-            :value="defaultCameraPos[2]"
-            @input="updateVector(defaultCameraPos, 2, $event.target.value)"
-          >
-        </div>
+      <div class="control-panel__header">
+        <span>模型参数</span>
+        <strong>F2</strong>
       </div>
 
-      <div class="sub-label">
-        目标点
-      </div>
-      <div class="axis-row">
-        <div class="axis-field">
-          <label>X</label>
-          <input
-            type="number"
-            step="0.01"
-            :value="defaultCameraTarget[0]"
-            @input="updateVector(defaultCameraTarget, 0, $event.target.value)"
-          >
-        </div>
-        <div class="axis-field">
-          <label>Y</label>
-          <input
-            type="number"
-            step="0.01"
-            :value="defaultCameraTarget[1]"
-            @input="updateVector(defaultCameraTarget, 1, $event.target.value)"
-          >
-        </div>
-        <div class="axis-field">
-          <label>Z</label>
-          <input
-            type="number"
-            step="0.01"
-            :value="defaultCameraTarget[2]"
-            @input="updateVector(defaultCameraTarget, 2, $event.target.value)"
-          >
-        </div>
-      </div>
-
-      <div class="control-field">
-        <label>FOV: {{ cameraFov }}°</label>
-        <input
-          v-model.number="cameraFov"
-          type="range"
-          min="20"
-          max="120"
-          step="1"
-        >
-      </div>
-      <div class="control-field">
-        <label>近裁剪: {{ cameraNearLabel }}</label>
-        <input
-          v-model.number="cameraNear"
-          type="range"
-          min="0.1"
-          max="10"
-          step="0.1"
-        >
-      </div>
-      <div class="control-field">
-        <label>远裁剪: {{ cameraFar }}</label>
-        <input
-          v-model.number="cameraFar"
-          type="range"
-          min="100"
-          max="5000"
-          step="10"
-        >
-      </div>
-
-      <div class="button-row">
+      <div class="control-tabs">
         <button
-          class="primary"
-          @click="saveCameraView"
+          v-for="tab in CONTROL_PANEL_TABS"
+          :key="tab.id"
+          type="button"
+          :class="{ 'is-active': activeControlPanelTab === tab.id }"
+          @click="activeControlPanelTab = tab.id"
         >
-          保存视角
+          {{ tab.label }}
         </button>
-        <button @click="resetCamera">
-          重置视角
-        </button>
       </div>
 
-      <h3>设备模型</h3>
-      <div class="control-field">
-        <label>设备倍率: {{ deviceScaleMultiplierLabel }}</label>
-        <input
-          v-model.number="deviceScaleMultiplier"
-          type="range"
-          min="0.2"
-          max="10"
-          step="0.05"
+      <div class="control-panel__body">
+        <section
+          v-show="activeControlPanelTab === 'camera'"
+          class="control-panel__section"
         >
+          <h3>相机参数</h3>
+          <div class="sub-label">
+            位置
+          </div>
+          <div class="axis-row">
+            <div class="axis-field">
+              <label>X</label>
+              <input
+                type="number"
+                :value="defaultCameraPos[0]"
+                @input="updateVector(defaultCameraPos, 0, $event.target.value)"
+              >
+            </div>
+            <div class="axis-field">
+              <label>Y</label>
+              <input
+                type="number"
+                :value="defaultCameraPos[1]"
+                @input="updateVector(defaultCameraPos, 1, $event.target.value)"
+              >
+            </div>
+            <div class="axis-field">
+              <label>Z</label>
+              <input
+                type="number"
+                :value="defaultCameraPos[2]"
+                @input="updateVector(defaultCameraPos, 2, $event.target.value)"
+              >
+            </div>
+          </div>
+
+          <div class="sub-label">
+            目标点
+          </div>
+          <div class="axis-row">
+            <div class="axis-field">
+              <label>X</label>
+              <input
+                type="number"
+                step="0.01"
+                :value="defaultCameraTarget[0]"
+                @input="updateVector(defaultCameraTarget, 0, $event.target.value)"
+              >
+            </div>
+            <div class="axis-field">
+              <label>Y</label>
+              <input
+                type="number"
+                step="0.01"
+                :value="defaultCameraTarget[1]"
+                @input="updateVector(defaultCameraTarget, 1, $event.target.value)"
+              >
+            </div>
+            <div class="axis-field">
+              <label>Z</label>
+              <input
+                type="number"
+                step="0.01"
+                :value="defaultCameraTarget[2]"
+                @input="updateVector(defaultCameraTarget, 2, $event.target.value)"
+              >
+            </div>
+          </div>
+
+          <div class="control-field">
+            <label>FOV: {{ cameraFov }}°</label>
+            <input
+              v-model.number="cameraFov"
+              type="range"
+              min="20"
+              max="120"
+              step="1"
+            >
+          </div>
+          <div class="control-field">
+            <label>近裁剪: {{ cameraNearLabel }}</label>
+            <input
+              v-model.number="cameraNear"
+              type="range"
+              min="0.1"
+              max="10"
+              step="0.1"
+            >
+          </div>
+          <div class="control-field">
+            <label>远裁剪: {{ cameraFar }}</label>
+            <input
+              v-model.number="cameraFar"
+              type="range"
+              min="100"
+              max="5000"
+              step="10"
+            >
+          </div>
+
+          <div class="button-row control-panel__inline-actions">
+            <button
+              type="button"
+              class="primary"
+              @click="saveCameraView"
+            >
+              取当前视角
+            </button>
+            <button
+              type="button"
+              @click="resetCamera"
+            >
+              应用视角
+            </button>
+          </div>
+        </section>
+
+        <section
+          v-show="activeControlPanelTab === 'device'"
+          class="control-panel__section"
+        >
+          <h3>设备模型</h3>
+          <div class="control-field">
+            <label>机器人倍率: {{ robotScaleMultiplierLabel }}</label>
+            <input
+              v-model.number="robotScaleMultiplier"
+              type="range"
+              min="0.2"
+              max="10"
+              step="0.05"
+            >
+          </div>
+          <div class="control-field">
+            <label>机器狗倍率: {{ dogScaleMultiplierLabel }}</label>
+            <input
+              v-model.number="dogScaleMultiplier"
+              type="range"
+              min="0.2"
+              max="10"
+              step="0.05"
+            >
+          </div>
+          <div class="control-field">
+            <label>无人机倍率: {{ uavScaleMultiplierLabel }}</label>
+            <input
+              v-model.number="uavScaleMultiplier"
+              type="range"
+              min="0.2"
+              max="10"
+              step="0.05"
+            >
+          </div>
+        </section>
+
+        <section
+          v-show="activeControlPanelTab === 'material'"
+          class="control-panel__section"
+        >
+          <h3>玻璃材质</h3>
+          <div class="control-field">
+            <label>透明度: {{ wallOpacityLabel }}</label>
+            <input
+              v-model.number="wallOpacity"
+              type="range"
+              min="0"
+              max="1"
+              step="0.1"
+            >
+          </div>
+          <div class="color-field">
+            <label>颜色:</label>
+            <input
+              v-model="wallColor"
+              type="color"
+            >
+          </div>
+
+          <h3>扫描光</h3>
+          <div class="control-field">
+            <label>速度: {{ scanSpeedLabel }}</label>
+            <input
+              v-model.number="scanSpeed"
+              type="range"
+              min="0.01"
+              max="1"
+              step="0.01"
+            >
+          </div>
+          <div class="control-field">
+            <label>宽度: {{ scanWidthLabel }}</label>
+            <input
+              v-model.number="scanWidth"
+              type="range"
+              min="0.01"
+              max="0.5"
+              step="0.01"
+            >
+          </div>
+          <div class="control-field">
+            <label>间隔: {{ scanIntervalLabel }}s</label>
+            <input
+              v-model.number="scanInterval"
+              type="range"
+              min="0.5"
+              max="5"
+              step="0.1"
+            >
+          </div>
+          <div class="color-field">
+            <label>颜色:</label>
+            <input
+              v-model="scanColor"
+              type="color"
+            >
+          </div>
+
+          <h3>曝光度</h3>
+          <div class="control-field">
+            <label>曝光: {{ exposureLabel }}</label>
+            <input
+              v-model.number="exposure"
+              type="range"
+              min="0"
+              max="3"
+              step="0.01"
+            >
+          </div>
+        </section>
+
+        <section
+          v-show="activeControlPanelTab === 'transition'"
+          class="control-panel__section"
+        >
+          <h3>场景切换动画</h3>
+          <div class="control-field">
+            <label>动画模式</label>
+            <select v-model="sceneTransitionMode">
+              <option
+                v-for="mode in SCENE_TRANSITION_MODES"
+                :key="mode"
+                :value="mode"
+              >
+                {{ mode }}
+              </option>
+            </select>
+          </div>
+          <div class="control-field">
+            <label>总时长: {{ sceneTransitionDurationLabel }}ms</label>
+            <input
+              v-model.number="sceneTransitionDurationMs"
+              type="range"
+              min="300"
+              max="2500"
+              step="50"
+            >
+          </div>
+          <div class="control-field">
+            <label>暗场强度: {{ sceneTransitionOverlayIntensityLabel }}</label>
+            <input
+              v-model.number="sceneTransitionOverlayIntensity"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+            >
+          </div>
+          <div class="control-field">
+            <label>平滑曲线: {{ sceneTransitionEasePowerLabel }}</label>
+            <input
+              v-model.number="sceneTransitionEasePower"
+              type="range"
+              min="0.5"
+              max="4"
+              step="0.1"
+            >
+          </div>
+          <div class="control-field">
+            <label>推进距离: {{ sceneTransitionPushDistanceLabel }}</label>
+            <input
+              v-model.number="sceneTransitionPushDistance"
+              type="range"
+              min="0"
+              max="30"
+              step="0.5"
+            >
+          </div>
+          <div class="control-field">
+            <label>推进高度: {{ sceneTransitionPushHeightLabel }}</label>
+            <input
+              v-model.number="sceneTransitionPushHeight"
+              type="range"
+              min="0"
+              max="20"
+              step="0.5"
+            >
+          </div>
+          <div class="control-field">
+            <label>扫描宽度: {{ sceneTransitionScanWidthLabel }}</label>
+            <input
+              v-model.number="sceneTransitionScanWidth"
+              type="range"
+              min="0.02"
+              max="0.45"
+              step="0.01"
+            >
+          </div>
+          <div class="control-field">
+            <label>扫描速度: {{ sceneTransitionScanSpeedLabel }}</label>
+            <input
+              v-model.number="sceneTransitionScanSpeed"
+              type="range"
+              min="0.2"
+              max="3"
+              step="0.05"
+            >
+          </div>
+        </section>
+
+        <section
+          v-show="activeControlPanelTab === 'outline'"
+          class="control-panel__section"
+        >
+          <h3>悬浮描边</h3>
+          <div class="color-field">
+            <label>可见边缘:</label>
+            <input
+              v-model="outlineVisibleEdgeColor"
+              type="color"
+            >
+          </div>
+          <div class="color-field">
+            <label>遮挡边缘:</label>
+            <input
+              v-model="outlineHiddenEdgeColor"
+              type="color"
+            >
+          </div>
+          <div class="control-field">
+            <label>发光强度: {{ outlineEdgeGlowLabel }}</label>
+            <input
+              v-model.number="outlineEdgeGlow"
+              type="range"
+              min="0"
+              max="5"
+              step="0.1"
+            >
+          </div>
+          <div class="control-field">
+            <label>边缘厚度: {{ outlineEdgeThicknessLabel }}</label>
+            <input
+              v-model.number="outlineEdgeThickness"
+              type="range"
+              min="1"
+              max="5"
+              step="0.1"
+            >
+          </div>
+          <div class="control-field">
+            <label>边缘强度: {{ outlineEdgeStrengthLabel }}</label>
+            <input
+              v-model.number="outlineEdgeStrength"
+              type="range"
+              min="1"
+              max="10"
+              step="0.1"
+            >
+          </div>
+          <div class="control-field">
+            <label>脉冲周期: {{ outlinePulsePeriodLabel }}</label>
+            <input
+              v-model.number="outlinePulsePeriod"
+              type="range"
+              min="0"
+              max="200"
+              step="1"
+            >
+          </div>
+        </section>
       </div>
 
-      <h3>玻璃材质</h3>
-      <div class="control-field">
-        <label>透明度: {{ wallOpacityLabel }}</label>
-        <input
-          v-model.number="wallOpacity"
-          type="range"
-          min="0"
-          max="1"
-          step="0.1"
-        >
-      </div>
-      <div class="color-field">
-        <label>颜色:</label>
-        <input
-          v-model="wallColor"
-          type="color"
-        >
-      </div>
-
-      <h3>扫描光</h3>
-      <div class="control-field">
-        <label>速度: {{ scanSpeedLabel }}</label>
-        <input
-          v-model.number="scanSpeed"
-          type="range"
-          min="0.01"
-          max="1"
-          step="0.01"
-        >
-      </div>
-      <div class="control-field">
-        <label>宽度: {{ scanWidthLabel }}</label>
-        <input
-          v-model.number="scanWidth"
-          type="range"
-          min="0.01"
-          max="0.5"
-          step="0.01"
-        >
-      </div>
-      <div class="control-field">
-        <label>间隔: {{ scanIntervalLabel }}s</label>
-        <input
-          v-model.number="scanInterval"
-          type="range"
-          min="0.5"
-          max="5"
-          step="0.1"
-        >
-      </div>
-      <div class="color-field">
-        <label>颜色:</label>
-        <input
-          v-model="scanColor"
-          type="color"
-        >
-      </div>
-
-      <h3>曝光度</h3>
-      <div class="control-field">
-        <label>曝光: {{ exposureLabel }}</label>
-        <input
-          v-model.number="exposure"
-          type="range"
-          min="0"
-          max="3"
-          step="0.01"
-        >
-      </div>
-
-      <h3>场景切换动画</h3>
-      <div class="control-field">
-        <label>动画模式</label>
-        <select v-model="sceneTransitionMode">
-          <option
-            v-for="mode in SCENE_TRANSITION_MODES"
-            :key="mode"
-            :value="mode"
+      <div class="control-panel__footer">
+        <p>{{ controlPanelSaveStatus }}</p>
+        <div class="button-row control-panel__actions">
+          <button
+            type="button"
+            class="primary"
+            :disabled="isSavingControlPanelSettings"
+            @click="saveControlPanelCategory(activeControlPanelTab)"
           >
-            {{ mode }}
-          </option>
-        </select>
-      </div>
-      <div class="control-field">
-        <label>总时长: {{ sceneTransitionDurationLabel }}ms</label>
-        <input
-          v-model.number="sceneTransitionDurationMs"
-          type="range"
-          min="300"
-          max="2500"
-          step="50"
-        >
-      </div>
-      <div class="control-field">
-        <label>暗场强度: {{ sceneTransitionOverlayIntensityLabel }}</label>
-        <input
-          v-model.number="sceneTransitionOverlayIntensity"
-          type="range"
-          min="0"
-          max="1"
-          step="0.01"
-        >
-      </div>
-      <div class="control-field">
-        <label>平滑曲线: {{ sceneTransitionEasePowerLabel }}</label>
-        <input
-          v-model.number="sceneTransitionEasePower"
-          type="range"
-          min="0.5"
-          max="4"
-          step="0.1"
-        >
-      </div>
-      <div class="control-field">
-        <label>推进距离: {{ sceneTransitionPushDistanceLabel }}</label>
-        <input
-          v-model.number="sceneTransitionPushDistance"
-          type="range"
-          min="0"
-          max="30"
-          step="0.5"
-        >
-      </div>
-      <div class="control-field">
-        <label>推进高度: {{ sceneTransitionPushHeightLabel }}</label>
-        <input
-          v-model.number="sceneTransitionPushHeight"
-          type="range"
-          min="0"
-          max="20"
-          step="0.5"
-        >
-      </div>
-      <div class="control-field">
-        <label>扫描宽度: {{ sceneTransitionScanWidthLabel }}</label>
-        <input
-          v-model.number="sceneTransitionScanWidth"
-          type="range"
-          min="0.02"
-          max="0.45"
-          step="0.01"
-        >
-      </div>
-      <div class="control-field">
-        <label>扫描速度: {{ sceneTransitionScanSpeedLabel }}</label>
-        <input
-          v-model.number="sceneTransitionScanSpeed"
-          type="range"
-          min="0.2"
-          max="3"
-          step="0.05"
-        >
-      </div>
-
-      <h3>悬浮描边</h3>
-      <div class="color-field">
-        <label>可见边缘:</label>
-        <input
-          v-model="outlineVisibleEdgeColor"
-          type="color"
-        >
-      </div>
-      <div class="color-field">
-        <label>遮挡边缘:</label>
-        <input
-          v-model="outlineHiddenEdgeColor"
-          type="color"
-        >
-      </div>
-      <div class="control-field">
-        <label>发光强度: {{ outlineEdgeGlowLabel }}</label>
-        <input
-          v-model.number="outlineEdgeGlow"
-          type="range"
-          min="0"
-          max="5"
-          step="0.1"
-        >
-      </div>
-      <div class="control-field">
-        <label>边缘厚度: {{ outlineEdgeThicknessLabel }}</label>
-        <input
-          v-model.number="outlineEdgeThickness"
-          type="range"
-          min="1"
-          max="5"
-          step="0.1"
-        >
-      </div>
-      <div class="control-field">
-        <label>边缘强度: {{ outlineEdgeStrengthLabel }}</label>
-        <input
-          v-model.number="outlineEdgeStrength"
-          type="range"
-          min="1"
-          max="10"
-          step="0.1"
-        >
-      </div>
-      <div class="control-field">
-        <label>脉冲周期: {{ outlinePulsePeriodLabel }}</label>
-        <input
-          v-model.number="outlinePulsePeriod"
-          type="range"
-          min="0"
-          max="200"
-          step="1"
-        >
+            保存{{ activeControlPanelTabLabel }}
+          </button>
+          <button
+            type="button"
+            :disabled="isSavingControlPanelSettings"
+            @click="resetControlPanelCategory(activeControlPanelTab)"
+          >
+            重置{{ activeControlPanelTabLabel }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -2360,15 +2657,86 @@ onBeforeUnmount(disposeScene);
   top: 20px;
   right: 20px;
   z-index: 10;
-  width: 240px;
+  width: 300px;
   max-height: calc(100vh - 40px);
-  padding: 10px;
+  padding: 12px;
   overflow-y: auto;
   border-radius: 8px;
   color: white;
   background: rgb(0 0 0 / 70%);
   font-family: Arial, sans-serif;
   font-size: 11px;
+}
+
+.control-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  color: #e5f8ff;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.control-panel__header strong {
+  color: #8fe3ff;
+  font-weight: 600;
+}
+
+.control-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.control-tabs button {
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 4px;
+  border: 1px solid rgb(117 191 255 / 24%);
+  border-radius: 4px;
+  color: rgb(229 248 255 / 72%);
+  background: rgb(11 35 58 / 72%);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.control-tabs button:hover,
+.control-tabs button.is-active {
+  border-color: rgb(103 210 255 / 68%);
+  color: #ffffff;
+  background: rgb(20 104 166 / 84%);
+}
+
+.control-panel__body {
+  min-height: 270px;
+}
+
+.control-panel__section h3:first-child {
+  margin-top: 0;
+}
+
+.control-panel__footer {
+  position: sticky;
+  bottom: -12px;
+  margin: 12px -12px -12px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgb(117 191 255 / 18%);
+  background: linear-gradient(180deg, rgb(0 0 0 / 24%), rgb(0 0 0 / 82%));
+}
+
+.control-panel__footer p {
+  min-height: 16px;
+  margin: 0 0 8px;
+  color: rgb(143 227 255 / 82%);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.control-panel__inline-actions {
+  margin-top: 8px;
 }
 
 .control-panel::-webkit-scrollbar {
@@ -2446,6 +2814,11 @@ input[type="range"] {
   background: #444;
   font-size: 14px;
   cursor: pointer;
+}
+
+.button-row button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .button-row .primary {

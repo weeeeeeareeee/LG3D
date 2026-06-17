@@ -20,9 +20,18 @@ export function createGltfPreloadStore({
     return cloneScene(gltf.scene);
   }
 
+  async function instantiateWithAnimations(url) {
+    const gltf = await preload(url);
+    return {
+      scene: cloneScene(gltf.scene),
+      animations: gltf.animations ?? [],
+    };
+  }
+
   return {
     preload,
     instantiate,
+    instantiateWithAnimations,
   };
 }
 

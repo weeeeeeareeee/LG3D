@@ -78,8 +78,8 @@ test("buildDeviceSceneEntries creates one entry for each online device", () => {
 test("buildDeviceSceneEntries keeps the matching GLB url for each device type", () => {
   const entries = buildDeviceSceneEntries(devices);
 
-  assert.equal(entries.find((entry) => entry.deviceId === "device-1")?.url, "/glb/device/robot.glb");
-  assert.equal(entries.find((entry) => entry.deviceId === "device-2")?.url, "/glb/device/robot.glb");
+  assert.equal(entries.find((entry) => entry.deviceId === "device-1")?.url, "/glb/device/robot-walk.glb");
+  assert.equal(entries.find((entry) => entry.deviceId === "device-2")?.url, "/glb/device/robot-walk.glb");
   assert.equal(entries.find((entry) => entry.deviceId === "device-4")?.url, "/glb/device/uav.glb");
 });
 

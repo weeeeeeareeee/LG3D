@@ -12,7 +12,7 @@ export const GLB_ASSET_URLS = [
   "/door.glb",
   "/factory.glb",
   "/glb/device/dogbot.glb",
-  "/glb/device/robot.glb",
+  "/glb/device/robot-walk.glb",
   "/glb/device/uav.glb",
   "/glb/inside/prisonhouse.glb",
   "/glb/outside/building-a.glb",
