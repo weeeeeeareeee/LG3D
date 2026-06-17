@@ -5,6 +5,9 @@ const SCENE_OPTIONS = Object.freeze([
   { value: "outside", label: "外景" },
   { value: "inside", label: "监室" },
 ]);
+const CASCADER_PROPS = Object.freeze({
+  emitPath: false,
+});
 
 const props = defineProps({
   sceneMode: {
@@ -19,31 +22,31 @@ const props = defineProps({
 
 const emit = defineEmits(["scene-change"]);
 
-const selectedScene = computed({
-  get() {
-    return [props.sceneMode];
-  },
-  set(value) {
-    const nextScene = Array.isArray(value) ? value.at(-1) : value;
-    if (nextScene) {
-      emit("scene-change", nextScene);
-    }
-  },
-});
+const selectedScene = computed(() => props.sceneMode);
+
+function handleSceneChange(value) {
+  const nextScene = Array.isArray(value) ? value.at(-1) : value;
+  if (nextScene && nextScene !== props.sceneMode) {
+    emit("scene-change", nextScene);
+  }
+}
+
 </script>
 
 <template>
   <div class="scene-selector">
     <strong>场景</strong>
     <el-cascader
-      v-model="selectedScene"
+      :model-value="selectedScene"
       class="scene-selector__select"
       popper-class="scene-selector__popper"
       :teleported="false"
       :disabled="props.disabled"
       :options="SCENE_OPTIONS"
+      :props="CASCADER_PROPS"
       separator="/"
       placeholder="请选择场景"
+      @change="handleSceneChange"
     />
   </div>
 </template>
@@ -64,6 +67,7 @@ const selectedScene = computed({
     rgb(4 16 22 / 30%);
   backdrop-filter: blur(5px);
   overflow: visible;
+  pointer-events: auto;
 }
 
 .scene-selector strong {
@@ -85,6 +89,7 @@ const selectedScene = computed({
 
   height: 38px;
   width: 100%;
+  pointer-events: auto;
 }
 
 .scene-selector__select :deep(.el-input) {
@@ -184,9 +189,14 @@ const selectedScene = computed({
   border: 1px solid rgb(91 168 255 / 42%);
   border-radius: 0;
   background: rgb(7 24 34 / 96%);
+  pointer-events: auto;
   box-shadow:
     0 14px 28px rgb(0 0 0 / 32%),
     inset 0 0 18px rgb(67 178 255 / 10%);
+}
+
+:global(.scene-selector__popper.el-popper *) {
+  pointer-events: auto;
 }
 
 :global(.scene-selector__popper.el-popper .el-popper__arrow::before) {

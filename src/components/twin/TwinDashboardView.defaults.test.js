@@ -214,6 +214,10 @@ test("TwinDashboardView switches outside and prison room from the HUD scene sele
   assert.match(twinDashboardViewSource, /:scene-transitioning="isSceneTransitionActive"/);
   assert.match(twinDashboardViewSource, /@scene-change="handleHudSceneChange"/);
   assert.match(twinDashboardViewSource, /async function handleHudSceneChange\(targetMode\)/);
+  assert.match(
+    twinDashboardViewSource,
+    /async function enterInsideScene\(buildingId\) \{\s+if \(sceneMode\.value === "inside" \|\| isSceneTransitionActive\.value\)/,
+  );
   assert.match(twinDashboardViewSource, /if \(targetMode === "inside"\) \{\s+await enterInsideScene\(null\);/);
   assert.match(twinDashboardViewSource, /if \(targetMode === "outside"\) \{\s+await returnToOutsideScene\(\);/);
 });

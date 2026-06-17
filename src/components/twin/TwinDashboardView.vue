@@ -1316,7 +1316,7 @@ function toggleDeviceSelection(deviceId) {
 }
 
 async function enterInsideScene(buildingId) {
-  if (!buildingId || sceneMode.value === "inside" || isSceneTransitionActive.value) {
+  if (sceneMode.value === "inside" || isSceneTransitionActive.value) {
     return;
   }
 
