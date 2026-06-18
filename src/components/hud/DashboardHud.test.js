@@ -21,8 +21,8 @@ test("DashboardHud gates both side panels behind the business dashboard prop", (
 });
 
 test("DashboardHud keeps center inset aligned with business panel visibility", () => {
-  assert.match(dashboardHudSource, /left: props\.showBusinessPanels \? "min\(22vw, 410px\)" : "16px"/);
-  assert.match(dashboardHudSource, /right: props\.showBusinessPanels \? "min\(22vw, 410px\)" : "16px"/);
+  assert.match(dashboardHudSource, /left: props\.showBusinessPanels \? "var\(--dashboard-center-inset, min\(22vw, 410px\)\)" : "16px"/);
+  assert.match(dashboardHudSource, /right: props\.showBusinessPanels \? "var\(--dashboard-center-inset, min\(22vw, 410px\)\)" : "16px"/);
 });
 
 test("DashboardHud lets empty side-panel space pass clicks through to the scene", () => {

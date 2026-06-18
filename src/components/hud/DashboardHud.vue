@@ -32,8 +32,8 @@ const props = defineProps({
 const emit = defineEmits(["scene-change", "device-locate"]);
 
 const centerInsetStyle = computed(() => ({
-  left: props.showBusinessPanels ? "min(22vw, 410px)" : "16px",
-  right: props.showBusinessPanels ? "min(22vw, 410px)" : "16px",
+  left: props.showBusinessPanels ? "var(--dashboard-center-inset, min(22vw, 410px))" : "16px",
+  right: props.showBusinessPanels ? "var(--dashboard-center-inset, min(22vw, 410px))" : "16px",
 }));
 </script>
 
@@ -81,8 +81,9 @@ const centerInsetStyle = computed(() => ({
 
 <style scoped>
 .dashboard-hud {
-  --hud-top-height: 73px;
-  --hud-side-width: max(330px, min(21vw, 390px));
+  --hud-top-height: var(--dashboard-title-height, 73px);
+  --hud-side-width: var(--dashboard-side-width, max(330px, min(21vw, 390px)));
+  --hud-panel-gap: var(--dashboard-panel-gap, 12px);
   --hud-side-top: var(--hud-top-height);
   position: absolute;
   inset: 0;
@@ -125,7 +126,7 @@ const centerInsetStyle = computed(() => ({
   top: var(--hud-side-top);
   bottom: 0;
   width: var(--hud-side-width);
-  padding: 0 10px 0 10px;
+  padding: 0 10px;
   isolation: isolate;
   z-index: 2;
 }
@@ -140,7 +141,7 @@ const centerInsetStyle = computed(() => ({
 
 .dashboard-hud__left {
   display: grid;
-  gap: 12px;
+  gap: var(--hud-panel-gap);
   height: 100%;
   grid-template-rows: auto auto auto 1fr;
   pointer-events: none;
@@ -148,7 +149,7 @@ const centerInsetStyle = computed(() => ({
 
 .dashboard-hud__right {
   display: grid;
-  gap: 12px;
+  gap: var(--hud-panel-gap);
   height: 100%;
   grid-template-rows: 56px auto 1fr;
   pointer-events: none;
@@ -156,7 +157,11 @@ const centerInsetStyle = computed(() => ({
 
 .dashboard-hud__center {
   position: absolute;
-  inset: var(--hud-top-height) min(22vw, 410px) 0 min(22vw, 410px);
+  inset:
+    var(--hud-top-height)
+    var(--dashboard-center-inset, min(22vw, 410px))
+    0
+    var(--dashboard-center-inset, min(22vw, 410px));
   overflow: hidden;
   pointer-events: none;
   isolation: isolate;

@@ -106,6 +106,11 @@ const INSIDE_SCENE_CAMERA_FRAME = Object.freeze({
   far: 1000,
 });
 const SCENE_TRANSITION_MODES = ["push-fade", "fade", "scan"];
+const VIEWPORT_RENDER_PROFILES = Object.freeze({
+  compact: Object.freeze({ minWidth: 0, minHeight: 0, maxPixelRatio: 1.25 }),
+  fullHd: Object.freeze({ minWidth: 1800, minHeight: 960, maxPixelRatio: 1.5 }),
+  twoK: Object.freeze({ minWidth: 2400, minHeight: 1300, maxPixelRatio: 1.35 }),
+});
 const OUTSIDE_BASE_MODEL_URLS = [
   "/glb/outside/dimian.glb",
   "/glb/outside/waiwei.glb",
@@ -526,6 +531,42 @@ function handlePanelShortcut(event) {
   targetPanel.value = !targetPanel.value;
 }
 
+function resolveViewportRenderProfile(width, height) {
+  if (width >= VIEWPORT_RENDER_PROFILES.twoK.minWidth && height >= VIEWPORT_RENDER_PROFILES.twoK.minHeight) {
+    return VIEWPORT_RENDER_PROFILES.twoK;
+  }
+
+  if (width >= VIEWPORT_RENDER_PROFILES.fullHd.minWidth && height >= VIEWPORT_RENDER_PROFILES.fullHd.minHeight) {
+    return VIEWPORT_RENDER_PROFILES.fullHd;
+  }
+
+  return VIEWPORT_RENDER_PROFILES.compact;
+}
+
+function resolveRenderPixelRatio(width, height) {
+  const profile = resolveViewportRenderProfile(width, height);
+  const devicePixelRatio = window.devicePixelRatio || 1;
+
+  return Math.min(devicePixelRatio, profile.maxPixelRatio);
+}
+
+function syncFxaaResolution(width, height, pixelRatio = resolveRenderPixelRatio(width, height)) {
+  if (!effectFXAA) return;
+  effectFXAA.uniforms.resolution.value.set(
+    1 / (width * pixelRatio),
+    1 / (height * pixelRatio),
+  );
+}
+
+function syncRendererSize(width, height) {
+  const pixelRatio = resolveRenderPixelRatio(width, height);
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(width, height, false);
+  effectComposer?.setPixelRatio?.(pixelRatio);
+  effectComposer?.setSize(width, height);
+  syncFxaaResolution(width, height, pixelRatio);
+}
+
 function initScene() {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(
@@ -537,8 +578,7 @@ function initScene() {
   camera.position.set(...defaultCameraPos.value);
 
   renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(sceneRoot.value.clientWidth, sceneRoot.value.clientHeight);
+  syncRendererSize(sceneRoot.value.clientWidth, sceneRoot.value.clientHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = exposure.value;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -599,7 +639,7 @@ function initPostProcessing() {
   effectComposer.addPass(outlinePass);
 
   effectFXAA = new ShaderPass(FXAAShader);
-  effectFXAA.uniforms.resolution.value.set(1 / width, 1 / height);
+  syncFxaaResolution(width, height);
   effectComposer.addPass(effectFXAA);
   effectComposer.addPass(new OutputPass());
 }
@@ -2454,12 +2494,8 @@ function resizeScene() {
   const { clientWidth, clientHeight } = sceneRoot.value;
   camera.aspect = clientWidth / clientHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(clientWidth, clientHeight);
-  effectComposer?.setSize(clientWidth, clientHeight);
+  syncRendererSize(clientWidth, clientHeight);
   outlinePass?.setSize(clientWidth, clientHeight);
-  if (effectFXAA) {
-    effectFXAA.uniforms.resolution.value.set(1 / clientWidth, 1 / clientHeight);
-  }
   labelRenderer?.setSize(clientWidth, clientHeight);
 }
 
@@ -3495,15 +3531,37 @@ onBeforeUnmount(disposeScene);
 
 <style scoped>
 .app-shell {
+  --dashboard-center-inset: min(22vw, 410px);
+  --dashboard-side-width: max(330px, min(21vw, 390px));
+  --dashboard-title-height: 73px;
+  --dashboard-title-width: 1600px;
+  --dashboard-title-font-size: clamp(21px, 1.95vw, 32px);
+  --floating-panel-left: 24px;
+  --floating-panel-top: 20px;
+  --screen-gutter: 24px;
+  --chip-height: 38px;
+  --chip-padding-x: 16px;
+  --chip-font-size: 13px;
+  --control-panel-gutter: 20px;
+  --control-panel-width: 300px;
+  --control-panel-padding: 12px;
+  --control-panel-font-size: 11px;
   position: relative;
   width: 100vw;
   height: 100vh;
+  overflow: hidden;
 }
 
 .scene-root {
   position: relative;
   width: 100%;
   height: 100%;
+}
+
+.scene-root :deep(canvas) {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .scene-transition-overlay {
@@ -3546,11 +3604,11 @@ onBeforeUnmount(disposeScene);
 
 .logout-chip {
   position: absolute;
-  top: 20px;
-  right: 24px;
+  top: var(--floating-panel-top);
+  right: var(--screen-gutter);
   z-index: 30;
-  min-height: 38px;
-  padding: 0 16px;
+  min-height: var(--chip-height);
+  padding: 0 var(--chip-padding-x);
   border: 1px solid rgb(117 191 255 / 32%);
   border-radius: 999px;
   color: #dff5ff;
@@ -3571,11 +3629,11 @@ onBeforeUnmount(disposeScene);
 
 .return-campus-chip {
   position: absolute;
-  top: 20px;
-  left: 24px;
+  top: var(--floating-panel-top);
+  left: var(--screen-gutter);
   z-index: 30;
-  min-height: 38px;
-  padding: 0 16px;
+  min-height: var(--chip-height);
+  padding: 0 var(--chip-padding-x);
   border: 1px solid rgb(117 191 255 / 32%);
   border-radius: 999px;
   color: #dff5ff;
@@ -3596,8 +3654,8 @@ onBeforeUnmount(disposeScene);
 
 .camera-snapshot-panel {
   position: absolute;
-  top: 20px;
-  left: 24px;
+  top: var(--floating-panel-top);
+  left: var(--floating-panel-left);
   z-index: 29;
   width: 210px;
   padding: 14px;
@@ -3655,8 +3713,8 @@ onBeforeUnmount(disposeScene);
 
 .route-recorder-panel {
   position: absolute;
-  top: 20px;
-  left: 24px;
+  top: var(--floating-panel-top);
+  left: var(--floating-panel-left);
   z-index: 30;
   width: 286px;
   padding: 14px;
@@ -4194,18 +4252,18 @@ onBeforeUnmount(disposeScene);
 
 .control-panel {
   position: absolute;
-  top: 20px;
-  right: 20px;
+  top: var(--control-panel-gutter);
+  right: var(--control-panel-gutter);
   z-index: 10;
-  width: 300px;
-  max-height: calc(100vh - 40px);
-  padding: 12px;
+  width: var(--control-panel-width);
+  max-height: calc(100vh - (var(--control-panel-gutter) * 2));
+  padding: var(--control-panel-padding);
   overflow-y: auto;
   border-radius: 8px;
   color: white;
   background: rgb(0 0 0 / 70%);
   font-family: Arial, sans-serif;
-  font-size: 11px;
+  font-size: var(--control-panel-font-size);
 }
 
 .control-panel__header {
@@ -4215,7 +4273,7 @@ onBeforeUnmount(disposeScene);
   gap: 10px;
   margin-bottom: 10px;
   color: #e5f8ff;
-  font-size: 13px;
+  font-size: var(--chip-font-size);
   letter-spacing: 0.06em;
 }
 
@@ -4260,9 +4318,9 @@ onBeforeUnmount(disposeScene);
 
 .control-panel__footer {
   position: sticky;
-  bottom: -12px;
-  margin: 12px -12px -12px;
-  padding: 10px 12px 12px;
+  bottom: calc(var(--control-panel-padding) * -1);
+  margin: var(--control-panel-padding) calc(var(--control-panel-padding) * -1) calc(var(--control-panel-padding) * -1);
+  padding: 10px var(--control-panel-padding) var(--control-panel-padding);
   border-top: 1px solid rgb(117 191 255 / 18%);
   background: linear-gradient(180deg, rgb(0 0 0 / 24%), rgb(0 0 0 / 82%));
 }
@@ -4383,6 +4441,35 @@ input[type="range"] {
   .logout-chip {
     top: 88px;
     right: 16px;
+  }
+}
+
+@media (min-width: 1800px) and (min-height: 960px) {
+  .app-shell {
+    --dashboard-center-inset: min(22vw, 420px);
+    --dashboard-side-width: max(350px, min(21vw, 400px));
+    --control-panel-width: 316px;
+    --control-panel-padding: 13px;
+  }
+}
+
+@media (min-width: 2400px) and (min-height: 1300px) {
+  .app-shell {
+    --dashboard-center-inset: min(21vw, 470px);
+    --dashboard-side-width: max(390px, min(18vw, 440px));
+    --dashboard-title-height: 86px;
+    --dashboard-title-width: 1880px;
+    --dashboard-title-font-size: clamp(28px, 1.55vw, 40px);
+    --floating-panel-left: 32px;
+    --floating-panel-top: 24px;
+    --screen-gutter: 32px;
+    --chip-height: 42px;
+    --chip-padding-x: 18px;
+    --chip-font-size: 14px;
+    --control-panel-gutter: 24px;
+    --control-panel-width: 344px;
+    --control-panel-padding: 14px;
+    --control-panel-font-size: 12px;
   }
 }
 
