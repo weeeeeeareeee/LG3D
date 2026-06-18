@@ -8,16 +8,17 @@ export const CONTROL_PANEL_TABS = Object.freeze([
 
 export const DEFAULT_CONTROL_PANEL_SETTINGS = Object.freeze({
   camera: Object.freeze({
-    position: Object.freeze([-60, 70, 210]),
-    target: Object.freeze([0, 0, 0]),
+    position: Object.freeze([-126.32, 87.5, 185.16]),
+    target: Object.freeze([-41.16, 20.05, 96.96]),
     fov: 45,
     near: 0.1,
     far: 1000,
   }),
   device: Object.freeze({
-    robotScaleMultiplier: 1,
-    dogScaleMultiplier: 1,
-    uavScaleMultiplier: 1,
+    outsideRobotScaleMultiplier: 7.5,
+    outsideDogScaleMultiplier: 2.9,
+    outsideUavScaleMultiplier: 2.9,
+    insideRobotScaleMultiplier: 3.5,
   }),
   material: Object.freeze({
     wallColor: "#43a4fe",
@@ -88,11 +89,54 @@ function coerceSettingValue(value, fallback) {
   return value ?? fallback;
 }
 
+function normalizeLegacyControlPanelSettings(partialSettings) {
+  if (!partialSettings || typeof partialSettings !== "object" || Array.isArray(partialSettings)) {
+    return partialSettings;
+  }
+
+  const device = partialSettings.device;
+  if (!device || typeof device !== "object" || Array.isArray(device)) {
+    return partialSettings;
+  }
+
+  const normalizedDevice = { ...device };
+  if (
+    Object.hasOwn(device, "robotScaleMultiplier")
+    && !Object.hasOwn(normalizedDevice, "outsideRobotScaleMultiplier")
+  ) {
+    normalizedDevice.outsideRobotScaleMultiplier = device.robotScaleMultiplier;
+  }
+  if (
+    Object.hasOwn(device, "robotScaleMultiplier")
+    && !Object.hasOwn(normalizedDevice, "insideRobotScaleMultiplier")
+  ) {
+    normalizedDevice.insideRobotScaleMultiplier = device.robotScaleMultiplier;
+  }
+  if (
+    Object.hasOwn(device, "dogScaleMultiplier")
+    && !Object.hasOwn(normalizedDevice, "outsideDogScaleMultiplier")
+  ) {
+    normalizedDevice.outsideDogScaleMultiplier = device.dogScaleMultiplier;
+  }
+  if (
+    Object.hasOwn(device, "uavScaleMultiplier")
+    && !Object.hasOwn(normalizedDevice, "outsideUavScaleMultiplier")
+  ) {
+    normalizedDevice.outsideUavScaleMultiplier = device.uavScaleMultiplier;
+  }
+
+  return {
+    ...partialSettings,
+    device: normalizedDevice,
+  };
+}
+
 export function mergeControlPanelSettings(baseSettings, partialSettings = {}) {
   const merged = cloneControlPanelSettings(baseSettings);
+  const normalizedPartialSettings = normalizeLegacyControlPanelSettings(partialSettings);
 
   Object.entries(DEFAULT_CONTROL_PANEL_SETTINGS).forEach(([category, defaults]) => {
-    const source = partialSettings?.[category];
+    const source = normalizedPartialSettings?.[category];
     if (!source || typeof source !== "object" || Array.isArray(source)) {
       return;
     }

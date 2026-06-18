@@ -151,6 +151,29 @@ test("createHudDeviceState stores the selected device focus frame for model-driv
   assert.deepEqual(state.selectedDeviceFocusFrame.value, { w: 118, h: 86 });
 });
 
+test("createHudDeviceState updates marker progress from route completion", async () => {
+  const state = createHudDeviceState([
+    {
+      id: "device-1",
+      name: "Robot-124",
+      type: "robot",
+      state: "run",
+      marker: {
+        progress: 0,
+        position: { top: 50, left: 50 },
+        focus: { x: 0, y: 0, w: 100, h: 80 },
+      },
+    },
+  ]);
+  await nextTick();
+
+  state.setDeviceRouteProgress("device-1", 48.6);
+  assert.equal(state.devices.value[0].marker.progress, 49);
+
+  state.setDeviceRouteProgress("device-1", 180);
+  assert.equal(state.devices.value[0].marker.progress, 100);
+});
+
 test("createHudDeviceState clears the focus frame after the user clears selection", async () => {
   const state = createHudDeviceState(sampleDevices);
   await nextTick();

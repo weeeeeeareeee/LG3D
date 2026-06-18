@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import HudIcon from "./HudIcon.vue";
 import HudPanel from "./HudPanel.vue";
 import { deviceActionIcons, deviceTypeIcons, hudIcons } from "./hudIcons";
@@ -7,17 +7,11 @@ import {
   clearSelectedDevice,
   onlineDevices,
   pauseDeviceAction,
-  selectDevice,
   selectedDeviceId,
   shutdownDevice,
 } from "./hudState";
 
-const props = defineProps({
-  sceneMode: {
-    type: String,
-    default: "outside",
-  },
-});
+const emit = defineEmits(["device-locate"]);
 
 const filters = [
   { label: "全部", value: "all" },
@@ -27,21 +21,9 @@ const filters = [
 ];
 
 const activeFilter = ref("all");
-const sceneDevices = computed(() => (
-  onlineDevices.value.filter((device) => (device.sceneMode ?? "outside") === props.sceneMode)
-));
 const visibleDevices = computed(() => {
-  if (activeFilter.value === "all") return sceneDevices.value;
-  return sceneDevices.value.filter((device) => device.type === activeFilter.value);
-});
-
-watch([sceneDevices, selectedDeviceId], () => {
-  if (
-    selectedDeviceId.value
-    && !sceneDevices.value.some((device) => device.id === selectedDeviceId.value)
-  ) {
-    clearSelectedDevice();
-  }
+  if (activeFilter.value === "all") return onlineDevices.value;
+  return onlineDevices.value.filter((device) => device.type === activeFilter.value);
 });
 
 function handleSelect(device) {
@@ -49,7 +31,7 @@ function handleSelect(device) {
     clearSelectedDevice();
     return;
   }
-  selectDevice(device.id);
+  emit("device-locate", device.id);
 }
 
 function handlePause(device) {

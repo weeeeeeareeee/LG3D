@@ -7,20 +7,17 @@ const deviceListSource = readFileSync(
   "utf8",
 );
 
-test("DeviceList filters online devices by the active scene before type tabs", () => {
-  assert.match(deviceListSource, /sceneMode:/);
-  assert.match(
-    deviceListSource,
-    /const sceneDevices = computed\(\(\) => \(\s+onlineDevices\.value\.filter\(\(device\) => \(device\.sceneMode \?\? "outside"\) === props\.sceneMode\)\s+\)\);/,
-  );
-  assert.match(deviceListSource, /if \(activeFilter\.value === "all"\) return sceneDevices\.value;/);
-  assert.match(deviceListSource, /return sceneDevices\.value\.filter\(\(device\) => device\.type === activeFilter\.value\);/);
+test("DeviceList shows online devices from all scenes before type tabs", () => {
+  assert.doesNotMatch(deviceListSource, /sceneMode:/);
+  assert.doesNotMatch(deviceListSource, /sceneDevices/);
+  assert.match(deviceListSource, /if \(activeFilter\.value === "all"\) return onlineDevices\.value;/);
+  assert.match(deviceListSource, /return onlineDevices\.value\.filter\(\(device\) => device\.type === activeFilter\.value\);/);
 });
 
-test("DeviceList clears selections that do not belong to the current scene", () => {
-  assert.match(deviceListSource, /watch\(\[sceneDevices, selectedDeviceId\]/);
-  assert.match(deviceListSource, /!sceneDevices\.value\.some\(\(device\) => device\.id === selectedDeviceId\.value\)/);
-  assert.match(deviceListSource, /clearSelectedDevice\(\);/);
+test("DeviceList emits locate requests so the 3D scene can switch environments", () => {
+  assert.match(deviceListSource, /const emit = defineEmits\(\["device-locate"\]\);/);
+  assert.match(deviceListSource, /emit\("device-locate", device\.id\);/);
+  assert.doesNotMatch(deviceListSource, /selectDevice/);
 });
 
 test("DeviceList keeps pause and shutdown actions separate", () => {

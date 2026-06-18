@@ -36,12 +36,13 @@ test("DashboardHud can hide the selected device HUD independently", () => {
 });
 
 test("DashboardHud forwards scene selector changes to the 3D scene", () => {
-  assert.match(dashboardHudSource, /const emit = defineEmits\(\["scene-change"\]\);/);
+  assert.match(dashboardHudSource, /const emit = defineEmits\(\["scene-change", "device-locate"\]\);/);
   assert.match(dashboardHudSource, /:scene-mode="props\.sceneMode"/);
   assert.match(dashboardHudSource, /:disabled="props\.sceneTransitioning"/);
   assert.match(dashboardHudSource, /@scene-change="emit\('scene-change', \$event\)"/);
 });
 
-test("DashboardHud passes the current scene to the device list", () => {
-  assert.match(dashboardHudSource, /<DeviceList :scene-mode="props\.sceneMode" \/>/);
+test("DashboardHud forwards device locate requests without filtering by scene", () => {
+  assert.match(dashboardHudSource, /<DeviceList @device-locate="emit\('device-locate', \$event\)" \/>/);
+  assert.doesNotMatch(dashboardHudSource, /<DeviceList :scene-mode=/);
 });

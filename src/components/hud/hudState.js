@@ -48,6 +48,12 @@ function cloneDevice(device) {
   };
 }
 
+function normalizeRouteProgress(progress) {
+  const nextProgress = Number(progress);
+  if (!Number.isFinite(nextProgress)) return 0;
+  return Math.round(Math.min(100, Math.max(0, nextProgress)));
+}
+
 export function getOnlineDevices(devices) {
   return devices.filter((device) => isDeviceOnline(device));
 }
@@ -193,6 +199,12 @@ export function createHudDeviceState(initialDevices) {
     selectedDeviceFocusFrame.value = focusFrame ? { ...focusFrame } : null;
   }
 
+  function setDeviceRouteProgress(deviceId, progress) {
+    const device = devices.value.find((item) => item.id === deviceId);
+    if (!device?.marker) return;
+    device.marker.progress = normalizeRouteProgress(progress);
+  }
+
   function updateDeviceScenePath(deviceId, path) {
     updateDeviceScenePathInState(devices.value, deviceId, path);
   }
@@ -221,6 +233,7 @@ export function createHudDeviceState(initialDevices) {
     shutdownDevice,
     setSelectedDeviceScreenPosition,
     setSelectedDeviceFocusFrame,
+    setDeviceRouteProgress,
     updateDeviceScenePath,
     updateSelectedDeviceScenePath,
     saveSelectedDeviceScenePath,
@@ -241,6 +254,7 @@ export const pauseDeviceAction = hudDeviceState.pauseDeviceAction;
 export const shutdownDevice = hudDeviceState.shutdownDevice;
 export const setSelectedDeviceScreenPosition = hudDeviceState.setSelectedDeviceScreenPosition;
 export const setSelectedDeviceFocusFrame = hudDeviceState.setSelectedDeviceFocusFrame;
+export const setDeviceRouteProgress = hudDeviceState.setDeviceRouteProgress;
 export const updateDeviceScenePath = hudDeviceState.updateDeviceScenePath;
 export const updateSelectedDeviceScenePath = hudDeviceState.updateSelectedDeviceScenePath;
 export const saveSelectedDeviceScenePath = hudDeviceState.saveSelectedDeviceScenePath;

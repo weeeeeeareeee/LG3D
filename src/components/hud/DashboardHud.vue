@@ -29,7 +29,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["scene-change"]);
+const emit = defineEmits(["scene-change", "device-locate"]);
 
 const centerInsetStyle = computed(() => ({
   left: props.showBusinessPanels ? "min(22vw, 410px)" : "16px",
@@ -73,7 +73,7 @@ const centerInsetStyle = computed(() => ({
           @scene-change="emit('scene-change', $event)"
         />
         <TaskList />
-        <DeviceList :scene-mode="props.sceneMode" />
+        <DeviceList @device-locate="emit('device-locate', $event)" />
       </aside>
     </div>
   </div>

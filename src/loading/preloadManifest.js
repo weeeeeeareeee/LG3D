@@ -10,7 +10,6 @@ export const LOGIN_IMAGE_URLS = [
 export const GLB_ASSET_URLS = [
   "/building.glb",
   "/door.glb",
-  "/factory.glb",
   "/glb/device/dogbot.glb",
   "/glb/device/robot-walk.glb",
   "/glb/device/uav.glb",
@@ -24,7 +23,6 @@ export const GLB_ASSET_URLS = [
   "/glb/outside/building-g.glb",
   "/glb/outside/building-h.glb",
   "/glb/outside/dimian.glb",
-  "/glb/outside/factory.glb",
   "/glb/outside/langezi.glb",
   "/glb/outside/waiwei.glb",
 ];

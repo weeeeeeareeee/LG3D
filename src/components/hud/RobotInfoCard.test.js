@@ -16,6 +16,10 @@ test("RobotInfoCard pauses only the selected device action", () => {
   assert.match(robotInfoCardSource, /pauseDeviceAction\(marker\.id\)/);
 });
 
+test("RobotInfoCard renders progress from the selected device marker", () => {
+  assert.match(robotInfoCardSource, /:style="\{ width: `\$\{marker\.progress\}%` \}"/);
+});
+
 test("RobotInfoCard marks the network icon as connected green", () => {
   assert.match(robotInfoCardSource, /class="robot-card__action-icon"/);
   assert.match(robotInfoCardSource, /:class="\{ network: action\.src === hudIcons\.actionSignal \}"/);

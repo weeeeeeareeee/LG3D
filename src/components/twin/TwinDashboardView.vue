@@ -28,6 +28,7 @@ import {
   selectedDevice,
   selectedDeviceId,
   saveSelectedDeviceScenePath,
+  setDeviceRouteProgress,
   setSelectedDeviceFocusFrame,
   setSelectedDeviceScreenPosition,
 } from "../hud/hudState.js";
@@ -107,19 +108,18 @@ const INSIDE_SCENE_CAMERA_FRAME = Object.freeze({
 const SCENE_TRANSITION_MODES = ["push-fade", "fade", "scan"];
 const OUTSIDE_BASE_MODEL_URLS = [
   "/glb/outside/dimian.glb",
-  "/glb/outside/factory.glb",
   "/glb/outside/waiwei.glb",
   "/glb/outside/langezi.glb",
 ];
 const BUILDING_DEFS = [
-  { id: "building-a", url: "/glb/outside/building-a.glb", label: "监区", labelOffset: 6.5 },
-  { id: "building-b", url: "/glb/outside/building-b.glb", label: "监区", labelOffset: 6.5 },
-  { id: "building-c", url: "/glb/outside/building-c.glb", label: "监区", labelOffset: 6.5 },
-  { id: "building-d", url: "/glb/outside/building-d.glb", label: "监区", labelOffset: 6.5 },
-  { id: "building-e", url: "/glb/outside/building-e.glb", label: "监区", labelOffset: 6.5 },
-  { id: "building-f", url: "/glb/outside/building-f.glb", label: "监区", labelOffset: 6.5 },
-  { id: "building-g", url: "/glb/outside/building-g.glb", label: "监区", labelOffset: 6.5 },
-  { id: "building-h", url: "/glb/outside/building-h.glb", label: "监区", labelOffset: 6.5 },
+  { id: "building-a", url: "/glb/outside/building-a.glb", label: "一监区", labelOffset: 6.5 },
+  { id: "building-b", url: "/glb/outside/building-b.glb", label: "二监区", labelOffset: 6.5 },
+  { id: "building-c", url: "/glb/outside/building-c.glb", label: "三监区", labelOffset: 6.5 },
+  { id: "building-d", url: "/glb/outside/building-d.glb", label: "四监区", labelOffset: 6.5 },
+  { id: "building-e", url: "/glb/outside/building-e.glb", label: "五监区", labelOffset: 6.5 },
+  { id: "building-f", url: "/glb/outside/building-f.glb", label: "六监区", labelOffset: 6.5 },
+  { id: "building-g", url: "/glb/outside/building-g.glb", label: "七监区", labelOffset: 6.5 },
+  { id: "building-h", url: "/glb/outside/building-h.glb", label: "八监区", labelOffset: 6.5 },
 ];
 const outlineVisibleEdgeColor = ref("#4d57fd");
 const outlineHiddenEdgeColor = ref("#8a90f3");
@@ -141,13 +141,14 @@ const isSceneTransitionActive = ref(false);
 const sceneTransitionProgress = ref(0);
 const sceneTransitionTargetMode = ref(null);
 
-const defaultCameraPos = ref(readStoredVector("cameraPos", [-60, 70, 210]));
-const defaultCameraTarget = ref(readStoredVector("cameraTarget", [0, 0, 0]));
+const defaultCameraPos = ref(readStoredVector("cameraPos", [-126.32, 87.5, 185.16]));
+const defaultCameraTarget = ref(readStoredVector("cameraTarget", [-41.16, 20.05, 96.96]));
 const currentCameraPos = ref([0, 0, 0]);
 const currentCameraTarget = ref([0, 0, 0]);
-const robotScaleMultiplier = ref(1);
-const dogScaleMultiplier = ref(1);
-const uavScaleMultiplier = ref(1);
+const outsideRobotScaleMultiplier = ref(7.5);
+const outsideDogScaleMultiplier = ref(2.9);
+const outsideUavScaleMultiplier = ref(2.9);
+const insideRobotScaleMultiplier = ref(3.5);
 const isRecordingPath = ref(false);
 const recordedPathPoints = ref([]);
 const isRecordedPathClosed = ref(false);
@@ -168,9 +169,10 @@ const routeRecordMessage = ref("开启后点击场景地面打点");
 const ROUTE_TURN_ACTION_SECONDS = 0.7;
 
 const cameraNearLabel = computed(() => cameraNear.value.toFixed(1));
-const robotScaleMultiplierLabel = computed(() => robotScaleMultiplier.value.toFixed(2));
-const dogScaleMultiplierLabel = computed(() => dogScaleMultiplier.value.toFixed(2));
-const uavScaleMultiplierLabel = computed(() => uavScaleMultiplier.value.toFixed(2));
+const outsideRobotScaleMultiplierLabel = computed(() => outsideRobotScaleMultiplier.value.toFixed(2));
+const outsideDogScaleMultiplierLabel = computed(() => outsideDogScaleMultiplier.value.toFixed(2));
+const outsideUavScaleMultiplierLabel = computed(() => outsideUavScaleMultiplier.value.toFixed(2));
+const insideRobotScaleMultiplierLabel = computed(() => insideRobotScaleMultiplier.value.toFixed(2));
 const exposureLabel = computed(() => exposure.value.toFixed(2));
 const wallOpacityLabel = computed(() => wallOpacity.value.toFixed(1));
 const scanSpeedLabel = computed(() => scanSpeed.value.toFixed(2));
@@ -332,9 +334,10 @@ function snapshotControlPanelSettings() {
       far: cameraFar.value,
     },
     device: {
-      robotScaleMultiplier: robotScaleMultiplier.value,
-      dogScaleMultiplier: dogScaleMultiplier.value,
-      uavScaleMultiplier: uavScaleMultiplier.value,
+      outsideRobotScaleMultiplier: outsideRobotScaleMultiplier.value,
+      outsideDogScaleMultiplier: outsideDogScaleMultiplier.value,
+      outsideUavScaleMultiplier: outsideUavScaleMultiplier.value,
+      insideRobotScaleMultiplier: insideRobotScaleMultiplier.value,
     },
     material: {
       wallColor: wallColor.value,
@@ -380,9 +383,10 @@ function applyControlPanelCategory(category, values) {
   }
 
   if (category === "device") {
-    robotScaleMultiplier.value = values.robotScaleMultiplier;
-    dogScaleMultiplier.value = values.dogScaleMultiplier;
-    uavScaleMultiplier.value = values.uavScaleMultiplier;
+    outsideRobotScaleMultiplier.value = values.outsideRobotScaleMultiplier;
+    outsideDogScaleMultiplier.value = values.outsideDogScaleMultiplier;
+    outsideUavScaleMultiplier.value = values.outsideUavScaleMultiplier;
+    insideRobotScaleMultiplier.value = values.insideRobotScaleMultiplier;
     applyDeviceScaleMultiplier();
     return;
   }
@@ -697,7 +701,7 @@ function ensureInsidePrisonhouseLoaded() {
 }
 
 function resolveInsideRobotScale() {
-  return resolveDeviceDisplayScale(INSIDE_ROBOT_DEF.scale, "robot");
+  return resolveDeviceDisplayScale(INSIDE_ROBOT_DEF.scale, "robot", "inside");
 }
 
 function resolveInsideRobotDevice() {
@@ -757,6 +761,7 @@ function ensureInsideRobotLoaded() {
           deviceId: INSIDE_ROBOT_DEVICE_ID,
           baseScale: INSIDE_ROBOT_DEF.scale,
           deviceType: "robot",
+          sceneMode: "inside",
           path: resolveInsideRobotDevice()?.scene?.path,
           animationMixer: createDeviceAnimationMixer(model, animations),
           routeParent: insideSceneGroup,
@@ -931,6 +936,7 @@ function createSceneDeviceInstance({
   deviceId,
   baseScale,
   deviceType,
+  sceneMode: deviceSceneMode = "outside",
   path,
   animationMixer,
   routeParent,
@@ -940,6 +946,9 @@ function createSceneDeviceInstance({
     deviceId,
     baseScale,
     deviceType,
+    sceneMode: deviceSceneMode,
+    standingPose: captureDeviceStandingPose(model),
+    animationPaused: false,
     pathMotion: path ? createDevicePathMotion(path) : null,
     progress: 0,
     routeMesh: null,
@@ -947,6 +956,63 @@ function createSceneDeviceInstance({
     routeParent,
     routeActionState: createRouteActionState(),
   };
+}
+
+function captureDeviceStandingPose(model) {
+  const pose = new Map();
+  model.traverse((object) => {
+    if (object === model) return;
+    pose.set(object.uuid, {
+      position: object.position.clone(),
+      quaternion: object.quaternion.clone(),
+      scale: object.scale.clone(),
+    });
+  });
+  return pose;
+}
+
+function applyDeviceStandingPose(instance) {
+  if (!instance?.standingPose) return;
+  instance.model.traverse((object) => {
+    if (object === instance.model) return;
+    const transform = instance.standingPose.get(object.uuid);
+    if (!transform) return;
+    object.position.copy(transform.position);
+    object.quaternion.copy(transform.quaternion);
+    object.scale.copy(transform.scale);
+  });
+  instance.model.updateMatrixWorld(true);
+}
+
+function setDeviceAnimationPaused(instance, paused) {
+  if (!instance?.animationMixer || instance.animationPaused === paused) return;
+
+  instance.animationPaused = paused;
+  const actions = instance.animationMixer.deviceActions ?? [];
+
+  if (paused) {
+    actions.forEach((action) => {
+      action.paused = true;
+      action.reset();
+    });
+    instance.animationMixer.setTime(0);
+    applyDeviceStandingPose(instance);
+    return;
+  }
+
+  actions.forEach((action) => {
+    action.paused = false;
+    action.play();
+  });
+}
+
+function isRoutePauseActionActive(instance) {
+  return instance.routeActionState.active?.type === "pause";
+}
+
+function syncDeviceRouteProgress(instance) {
+  if (!instance?.pathMotion) return;
+  setDeviceRouteProgress(instance.deviceId, instance.progress * 100);
 }
 
 function createRouteActionState() {
@@ -1026,29 +1092,33 @@ function syncSelectedDeviceRoute() {
   });
 }
 
-function resolveDeviceScaleMultiplier(deviceType) {
+function resolveDeviceScaleMultiplier(deviceType, deviceSceneMode = "outside") {
   if (deviceType === "robot") {
-    return robotScaleMultiplier.value;
+    return deviceSceneMode === "inside"
+      ? insideRobotScaleMultiplier.value
+      : outsideRobotScaleMultiplier.value;
   }
 
   if (deviceType === "dog") {
-    return dogScaleMultiplier.value;
+    return outsideDogScaleMultiplier.value;
   }
 
   if (deviceType === "uav") {
-    return uavScaleMultiplier.value;
+    return outsideUavScaleMultiplier.value;
   }
 
   return 1;
 }
 
-function resolveDeviceDisplayScale(baseScale, deviceType) {
-  return baseScale * resolveDeviceScaleMultiplier(deviceType);
+function resolveDeviceDisplayScale(baseScale, deviceType, deviceSceneMode = "outside") {
+  return baseScale * resolveDeviceScaleMultiplier(deviceType, deviceSceneMode);
 }
 
 function applyDeviceScaleMultiplier() {
   forEachSceneDeviceInstance((instance) => {
-    instance.model.scale.setScalar(resolveDeviceDisplayScale(instance.baseScale, instance.deviceType));
+    instance.model.scale.setScalar(
+      resolveDeviceDisplayScale(instance.baseScale, instance.deviceType, instance.sceneMode),
+    );
   });
 }
 
@@ -1058,8 +1128,9 @@ function createDeviceAnimationMixer(model, animations = []) {
   }
 
   const mixer = new THREE.AnimationMixer(model);
-  animations.forEach((clip) => {
-    mixer.clipAction(clip).play();
+  mixer.deviceActions = animations.map((clip) => mixer.clipAction(clip));
+  mixer.deviceActions.forEach((action) => {
+    action.play();
   });
   return mixer;
 }
@@ -1585,43 +1656,50 @@ function syncDeviceSceneInstances(entries) {
   clearDeviceSceneInstances();
 
   entries.forEach((entry) => {
-    loadModel(entry.url, entry.position, resolveDeviceDisplayScale(entry.scale, entry.type), deviceSceneGroup, (error, model, animations = []) => {
-      if (syncToken !== deviceSceneSyncToken) {
-        if (model) {
-          deviceSceneGroup.remove(model);
+    loadModel(
+      entry.url,
+      entry.position,
+      resolveDeviceDisplayScale(entry.scale, entry.type, "outside"),
+      deviceSceneGroup,
+      (error, model, animations = []) => {
+        if (syncToken !== deviceSceneSyncToken) {
+          if (model) {
+            deviceSceneGroup.remove(model);
+          }
+          return;
         }
-        return;
-      }
-      if (error || !model) return;
+        if (error || !model) return;
 
-      normalizeDeviceModelOrigin(model);
-      model.name = entry.deviceId;
-      model.position.set(...entry.position);
-      model.rotation.set(...entry.rotation);
-      model.userData.deviceId = entry.deviceId;
-      model.userData.deviceType = entry.type;
+        normalizeDeviceModelOrigin(model);
+        model.name = entry.deviceId;
+        model.position.set(...entry.position);
+        model.rotation.set(...entry.rotation);
+        model.userData.deviceId = entry.deviceId;
+        model.userData.deviceType = entry.type;
 
-      const pathMotion = entry.path ? createDevicePathMotion(entry.path) : null;
-      const initialSample = pathMotion?.sample(0) ?? null;
-      const animationMixer = createDeviceAnimationMixer(model, animations);
+        const pathMotion = entry.path ? createDevicePathMotion(entry.path) : null;
+        const initialSample = pathMotion?.sample(0) ?? null;
+        const animationMixer = createDeviceAnimationMixer(model, animations);
 
-      if (initialSample) {
-        model.position.copy(initialSample.position);
-        model.lookAt(initialSample.position.clone().add(initialSample.tangent));
-      }
+        if (initialSample) {
+          model.position.copy(initialSample.position);
+          model.lookAt(initialSample.position.clone().add(initialSample.tangent));
+        }
 
-      deviceSceneInstances.set(entry.deviceId, createSceneDeviceInstance({
-        model,
-        deviceId: entry.deviceId,
-        baseScale: entry.scale,
-        deviceType: entry.type,
-        path: entry.path,
-        animationMixer,
-        routeParent: deviceSceneGroup,
-      }));
+        deviceSceneInstances.set(entry.deviceId, createSceneDeviceInstance({
+          model,
+          deviceId: entry.deviceId,
+          baseScale: entry.scale,
+          deviceType: entry.type,
+          sceneMode: "outside",
+          path: entry.path,
+          animationMixer,
+          routeParent: deviceSceneGroup,
+        }));
 
-      syncSelectedDeviceRoute();
-    });
+        syncSelectedDeviceRoute();
+      },
+    );
   });
 }
 
@@ -1729,6 +1807,8 @@ function startNextRouteAction(instance, options = {}) {
       ? nextAction.durationSeconds
       : ROUTE_TURN_ACTION_SECONDS,
   };
+
+  setDeviceAnimationPaused(instance, nextAction.type === "pause");
 }
 
 function updateActiveRouteAction(instance, deltaSeconds) {
@@ -1747,6 +1827,9 @@ function updateActiveRouteAction(instance, deltaSeconds) {
 
   if (activeAction.elapsed >= activeAction.duration) {
     instance.routeActionState.active = null;
+    if (activeAction.type === "pause") {
+      setDeviceAnimationPaused(instance, false);
+    }
     const nextQueuedAction = instance.routeActionState.queue[0] ?? null;
     startNextRouteAction(instance, {
       alignToPath: nextQueuedAction?.progress !== activeAction.progress,
@@ -1914,6 +1997,10 @@ function toggleDeviceSelection(deviceId) {
   return true;
 }
 
+function resolveDeviceSceneMode(device) {
+  return device?.sceneMode ?? "outside";
+}
+
 async function enterInsideScene(buildingId) {
   if (sceneMode.value === "inside" || isSceneTransitionActive.value) {
     return;
@@ -1938,6 +2025,33 @@ async function returnToOutsideScene() {
   }
 
   await runSceneTransition("outside");
+}
+
+async function handleHudDeviceLocate(deviceId) {
+  if (isSceneTransitionActive.value) {
+    return;
+  }
+
+  const device = onlineDevices.value.find((item) => item.id === deviceId);
+  if (!device) {
+    return;
+  }
+
+  const targetMode = resolveDeviceSceneMode(device);
+  if (selectedDeviceId.value === device.id && sceneMode.value === targetMode) {
+    clearSelectedDevice();
+    return;
+  }
+
+  if (targetMode === "inside" && sceneMode.value !== "inside") {
+    await enterInsideScene(null);
+  } else if (targetMode === "outside" && sceneMode.value !== "outside") {
+    await returnToOutsideScene();
+  }
+
+  if (!isSceneTransitionActive.value && sceneMode.value === targetMode) {
+    selectDevice(device.id);
+  }
 }
 
 async function handleHudSceneChange(targetMode) {
@@ -2258,9 +2372,19 @@ function animate() {
   forEachSceneDeviceInstance((instance) => {
     const device = onlineDevices.value.find((item) => item.id === instance.deviceId);
     if (device?.actionPaused) {
+      setDeviceAnimationPaused(instance, true);
+      syncDeviceRouteProgress(instance);
       return;
     }
 
+    if (isRoutePauseActionActive(instance)) {
+      setDeviceAnimationPaused(instance, true);
+      updateActiveRouteAction(instance, deltaSeconds);
+      syncDeviceRouteProgress(instance);
+      return;
+    }
+
+    setDeviceAnimationPaused(instance, false);
     instance.animationMixer?.update(deltaSeconds);
 
     if (!instance.pathMotion) {
@@ -2287,6 +2411,7 @@ function animate() {
     const sample = instance.pathMotion.sample(instance.progress);
     instance.model.position.copy(sample.position);
     instance.model.lookAt(sample.position.clone().add(sample.tangent));
+    syncDeviceRouteProgress(instance);
   });
 
   if (selectedDeviceId.value === null) {
@@ -2382,7 +2507,12 @@ watch([cameraFov, cameraNear, cameraFar], () => {
   camera.updateProjectionMatrix();
 });
 
-watch([robotScaleMultiplier, dogScaleMultiplier, uavScaleMultiplier], () => {
+watch([
+  outsideRobotScaleMultiplier,
+  outsideDogScaleMultiplier,
+  outsideUavScaleMultiplier,
+  insideRobotScaleMultiplier,
+], () => {
   applyDeviceScaleMultiplier();
 });
 
@@ -2480,6 +2610,7 @@ onBeforeUnmount(disposeScene);
       :scene-mode="sceneMode"
       :scene-transitioning="isSceneTransitionActive"
       @scene-change="handleHudSceneChange"
+      @device-locate="handleHudDeviceLocate"
     />
 
     <button
@@ -3071,9 +3202,9 @@ onBeforeUnmount(disposeScene);
         >
           <h3>设备模型</h3>
           <div class="control-field">
-            <label>机器人倍率: {{ robotScaleMultiplierLabel }}</label>
+            <label>外景机器人倍率: {{ outsideRobotScaleMultiplierLabel }}</label>
             <input
-              v-model.number="robotScaleMultiplier"
+              v-model.number="outsideRobotScaleMultiplier"
               type="range"
               min="0.2"
               max="10"
@@ -3081,9 +3212,9 @@ onBeforeUnmount(disposeScene);
             >
           </div>
           <div class="control-field">
-            <label>机器狗倍率: {{ dogScaleMultiplierLabel }}</label>
+            <label>外景机器狗倍率: {{ outsideDogScaleMultiplierLabel }}</label>
             <input
-              v-model.number="dogScaleMultiplier"
+              v-model.number="outsideDogScaleMultiplier"
               type="range"
               min="0.2"
               max="10"
@@ -3091,9 +3222,19 @@ onBeforeUnmount(disposeScene);
             >
           </div>
           <div class="control-field">
-            <label>无人机倍率: {{ uavScaleMultiplierLabel }}</label>
+            <label>外景无人机倍率: {{ outsideUavScaleMultiplierLabel }}</label>
             <input
-              v-model.number="uavScaleMultiplier"
+              v-model.number="outsideUavScaleMultiplier"
+              type="range"
+              min="0.2"
+              max="10"
+              step="0.05"
+            >
+          </div>
+          <div class="control-field">
+            <label>监室机器人倍率: {{ insideRobotScaleMultiplierLabel }}</label>
+            <input
+              v-model.number="insideRobotScaleMultiplier"
               type="range"
               min="0.2"
               max="10"

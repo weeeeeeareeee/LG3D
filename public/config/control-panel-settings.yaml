@@ -1,15 +1,16 @@
 # LG3D control panel settings
 # This file is read by the frontend and updated by the Vite dev server.
 camera:
-  position: [-60, 70, 210]
-  target: [0, 0, 0]
+  position: [-126.32, 87.5, 185.16]
+  target: [-41.16, 20.05, 96.96]
   fov: 45
   near: 0.1
   far: 1000
 device:
-  robotScaleMultiplier: 3.5
-  dogScaleMultiplier: 1
-  uavScaleMultiplier: 1
+  outsideRobotScaleMultiplier: 7.5
+  outsideDogScaleMultiplier: 2.9
+  outsideUavScaleMultiplier: 2.9
+  insideRobotScaleMultiplier: 3.5
 material:
   wallColor: "#43a4fe"
   wallOpacity: 0.7
